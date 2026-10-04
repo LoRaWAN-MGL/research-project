@@ -90,7 +90,7 @@ Notes that matter for this project:
 - **Weighting.** Weight each gateway by an SNR-derived noise estimate. Low SNR means larger timing variance (CRB depends on SNR [V, Pospisil2020]). The exact SNR to sigma mapping is an assumption we have to calibrate on data, not a known law. [R]
 - **Robust loss.** `scipy.optimize.least_squares` supports `loss` in `linear`, `soft_l1`, `huber`, `cauchy`, `arctan`. `soft_l1` is described as "usually a good choice for robust least squares", `cauchy` "severely weakens outliers influence, but may cause difficulties in optimization". Method `lm` supports only the linear loss. `f_scale` sets the inlier margin. [V, SciPy docs]
 - **RANSAC.** The original is Fischler and Bolles. [V-meta] scikit-learn's `RANSACRegressor` "only supports regression estimators" with `fit`, `predict` and `score`, so it does not fit a nonlinear multilateration model directly. [V, sklearn docs] We would write our own loop anyway.
-- **Recommended robust scheme for few gateways: exhaustive subset consensus.** With N up to about 8 there are at most `C(8,3) = 56` three-gateway subsets. Solve each (or each leave-one-out subset), score the remaining gateways by residual, keep the largest consistent set. Deterministic, cheap and explainable. [R] It needs N >= 4 to detect anything (section 2.2).
+- **Recommended robust scheme for few gateways: exhaustive subset consensus.** With N up to about 8 there are at most `C(8,3) = 56` three-gateway subsets. Solve each (or each leave-one-out subset), score the remaining gateways by residual, keep the largest consistent set. Deterministic, cheap and explainable. [R] It needs N >= 4 to detect an inconsistency and N >= 5 to tell which gateway is bad, because 4 gateways leave one degree of freedom. The implementation therefore rejects an inconsistent 4-gateway fix rather than guessing.
 - **Statistical outlier tests.** Fargas and Petersen removed bad TDoA samples with the Generalized ESD test (Grubbs and Tietjen-Moore are alternatives). [V, Fargas2017] This works on repeated samples at a static spot, not on a single fix.
 - **Filtering after the fact.** Pospisil et al. applied moving median plus averaging and cut the maximum error from over 13 km to about 1300 m, ending at a mean of 543 m and a median of 424 m for about half of the test cases. [V, Pospisil2020]
 
@@ -201,7 +201,7 @@ Scores are my judgement [R], relative within the set (high is better, except eff
 | Simple to implement and explain | Highest | High | Medium | High |
 | Library health | NumPy only | SciPy, healthy | NumPy only | NumPy only |
 | License | BSD | BSD | BSD | BSD |
-| Needs N >= 4 to be meaningful | No (works at 3) | No | No | **Yes** |
+| Needs N >= 4 to detect, N >= 5 to identify a bad gateway | No (works at 3) | No | No | **Yes** |
 
 **Proposal for Task 2 (awaiting your approval):**
 
@@ -279,3 +279,13 @@ All bibliographic data checked against Crossref on 2026-10-03.
 - `[SemtechBlog2020]` D. Katta, "Enhancing asset tracking with the LoRa SX1303 fine timestamp feature," Semtech blog, 14 Dec 2020.
 - SciPy 1.18 `scipy.optimize.least_squares` and scikit-learn 1.9.1 `RANSACRegressor` documentation.
 - Kerlink LoRaWAN Geolocation page (kerlink.com) [S].
+
+## 13. Implementation notes (added after building Tasks 2 and 3)
+
+What the code does that this document did not spell out:
+
+- **Plausible area.** Every solver treats a fix outside the gateway bounding box plus a margin (50% of the span, at least 10 km) as not converged. Without this, weighted NLLS can run away to millions of metres when geometry is poor and noise is high, because the cost surface is lowest at infinity for some noisy data sets. Found in testing at 1 microsecond timing noise with 4 gateways.
+- **Narrow minima on a coarse grid.** Timing noise of 100 ns makes the cost valley about 30 m wide, narrower than the 450 m coarse grid step, so plain sampling can step over it. Coarse candidates are therefore scored on a smoothed cost (extra variance equal to the grid step), then refined on the true cost.
+- **Ambiguity with 3 gateways.** Two hyperbola intersections fit with zero residual, so the fix is a coin toss between two roots. Solutions within 4 chi-square units of the best are treated as equal, the one nearest the gateway centroid is returned, and the fix is flagged `ambiguous` (stored in `position_estimates.ambiguous`). Evaluation can exclude such fixes.
+- **Observed in the mock campaign** (342 transmissions, 7 placeholder gateways): at 100 ns timing noise grid search, weighted NLLS and Chan-Ho all give a median error of about 27 m. At 1000 ns, grid search and NLLS give about 256 m with a worst case of 2 km, while Chan-Ho has the same median but a worst case of 14.5 km, which matches its documented threshold effect at low SNR. The centroid baseline gives about 4.9 km. These are results on invented geometry and noise, not on field data.
+- **Node height.** Solvers take the node height as an input; the pipeline supports `fixed` (run value or `--node-height`) and `from_payload` modes. The `estimate` mode was not implemented, as recommended above.
