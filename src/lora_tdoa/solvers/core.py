@@ -68,6 +68,11 @@ class Problem:
     up0: float
     radius: float
     sigma_base_m: float
+    box: tuple[float, float, float, float]  # plausible area (east min, east max, north min, north max)
+
+    def inside(self, east: float, north: float) -> bool:
+        e0, e1, n0, n1 = self.box
+        return bool(e0 <= east <= e1 and n0 <= north <= n1)
 
     @property
     def n(self) -> int:
@@ -100,9 +105,19 @@ class Problem:
     def whitened_residual(self, x: np.ndarray) -> np.ndarray:
         return self.whiten(self.model_d(x[0], x[1]) - self.d_m)
 
-    def cost_at(self, east, north) -> np.ndarray:
-        w = self.whiten(self.model_d(east, north) - self.d_m)
+    def cost_at(self, east, north, lower: np.ndarray | None = None) -> np.ndarray:
+        res = self.model_d(east, north) - self.d_m
+        if lower is None:
+            w = self.whiten(res)
+        else:
+            flat = res.reshape(-1, res.shape[-1]).T
+            w = solve_triangular(lower, flat, lower=True).T.reshape(res.shape)
         return np.sum(w * w, axis=-1)
+
+    def smoothed_lower(self, delta_m: float) -> np.ndarray:
+        """Cholesky factor of R + delta^2 I. A cost built on it has valleys about delta wide, so a
+        coarse grid cannot step over them."""
+        return cholesky(self.lower @ self.lower.T + delta_m**2 * np.eye(self.n - 1), lower=True)
 
     def jacobian_d(self, x) -> np.ndarray:
         """d(model range differences)/d(east, north), shape (N-1, 2)."""
@@ -131,10 +146,14 @@ def prepare(observations: list[Observation], cfg: SolverConfig) -> Problem:
     sigma_ns = np.array([sigma_ns_for(o, cfg) for o in observations], dtype=float)
     sigma_m = sigma_ns * 1e-9 * C
     cov = np.diag(sigma_m[idx] ** 2) + sigma_m[ref] ** 2
+    ge, gn = g[:, 0], g[:, 1]
+    margin = max(cfg.area_margin_min_m, cfg.area_margin_frac * max(np.ptp(ge), np.ptp(gn), 1.0))
     return Problem(
         ids=ids, g=g, ref=ref, idx=idx, d_m=d_ns * 1e-9 * C, sigma_m=sigma_m,
         lower=cholesky(cov, lower=True), up0=cfg.node_up_m, radius=cfg.earth_radius_m,
         sigma_base_m=cfg.sigma_ns * 1e-9 * C,
+        box=(float(ge.min() - margin), float(ge.max() + margin),
+             float(gn.min() - margin), float(gn.max() + margin)),
     )
 
 
@@ -172,6 +191,9 @@ def finish(problem: Problem, east: float, north: float, n_available: int, *,
     base = problem.sigma_base_m
     weights = {problem.ids[i]: float((base / problem.sigma_m[i]) ** 2) for i in range(problem.n)}
     ex = dict(extra or {})
+    if not problem.inside(east, north):
+        converged, message = False, "solution outside the plausible area"
+        ex["outside_area"] = True
     ex["poor_geometry"] = not (np.isfinite(cond) and cond < 1e12)
     if problem.dof > 0:
         ex["reduced_chi2"] = cost / problem.dof

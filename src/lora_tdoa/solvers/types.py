@@ -39,6 +39,8 @@ class SolverConfig:
     snr_ref_db: float = 10.0
     reference: str = "highest_snr"  # 'highest_snr' or a gateway id
     min_gateways: int = 3
+    area_margin_frac: float = 0.5  # plausible area: gateway bounding box plus this fraction of its span
+    area_margin_min_m: float = 10_000.0  # ... but at least this much on each side
     time_wrap_ns: int | None = 1_000_000_000  # difference arrival times modulo this, None to disable
 
     def to_dict(self) -> dict[str, Any]:

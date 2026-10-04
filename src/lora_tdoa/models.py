@@ -188,6 +188,7 @@ class PositionEstimate:
     rms_residual_ns: float | None = None
     reference_gateway_id: str | None = None
     converged: bool | None = None
+    ambiguous: bool | None = None
 
 
 @dataclass

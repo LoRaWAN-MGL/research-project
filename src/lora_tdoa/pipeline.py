@@ -131,7 +131,7 @@ def solve_run(conn: sqlite3.Connection, run_id: str, solver: Solver,
             altitude_m=float(height) if lat is not None else None, sigma_major_m=fix.sigma_major_m,
             sigma_minor_m=fix.sigma_minor_m, orientation_deg=fix.orientation_deg, hdop=fix.hdop,
             rms_residual_ns=fix.rms_residual_ns, reference_gateway_id=fix.reference_id,
-            converged=fix.converged))
+            converged=fix.converged, ambiguous=fix.extra.get("ambiguous")))
         for o in obs:
             db.insert(conn, EstimateGateway(
                 estimate_id=estimate_id, gateway_id=o.gateway_id, used=o.gateway_id in fix.used,

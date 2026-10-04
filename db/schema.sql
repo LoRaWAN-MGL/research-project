@@ -182,6 +182,7 @@ CREATE TABLE position_estimates (
     n_gateways_used         INTEGER NOT NULL,
     reference_gateway_id    TEXT REFERENCES gateways (gateway_id),
     converged               BOOLEAN,
+    ambiguous               BOOLEAN,            -- another solution fits about equally well
     created_at              TIMESTAMP NOT NULL,
     UNIQUE (uplink_id, solver_name, solver_version, params_hash)
 );
