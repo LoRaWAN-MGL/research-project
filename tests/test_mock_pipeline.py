@@ -8,14 +8,6 @@ from lora_tdoa.geo import geodetic_to_ecef, horizontal_error_m
 from lora_tdoa.pipeline import SolveSettings, make_solver, solve_run
 
 
-@pytest.fixture()
-def conn():
-    c = db.connect()
-    db.create_schema(c)
-    yield c
-    c.close()
-
-
 def _count(conn, table):
     return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
@@ -27,7 +19,8 @@ def test_mock_output_follows_the_schema(conn):
     assert _count(conn, "uplinks") == _count(conn, "mock_truth") == summary["uplinks"]
     assert conn.execute("SELECT data_source FROM runs").fetchone()[0] == "mock"
     assert conn.execute("SELECT DISTINCT position_source FROM gateways").fetchall() == [("placeholder",)]
-    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    if not isinstance(conn, db.PgConnection):  # PostgreSQL enforces foreign keys on every insert
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     # the stored config round-trips
     cfg = mock.MockConfig(tx_interval_s=60.0)
     stored = conn.execute("SELECT config_json FROM runs").fetchone()[0]

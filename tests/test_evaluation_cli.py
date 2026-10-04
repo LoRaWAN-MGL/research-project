@@ -2,19 +2,20 @@ import json
 
 import numpy as np
 import pytest
+from conftest import BACKENDS, PG_URL, close_db, open_db
 
 from lora_tdoa import cli, db, evaluation, mock
 from lora_tdoa.pipeline import SolveSettings, make_solver, solve_run
 
 
-@pytest.fixture(scope="module")
-def solved():
-    conn = db.connect()
-    db.create_schema(conn)
+@pytest.fixture(scope="module", params=BACKENDS)
+def solved(request):
+    conn = open_db(request.param)
     mock.generate(conn, mock.MockConfig(tx_interval_s=30.0, timing_sigma_ns=50.0, seed=3))
     for name in ("centroid", "grid_ml", "wls", "chan_ho"):
         solve_run(conn, "mock-run-1", make_solver(name), SolveSettings(sigma_ns=50.0))
-    return conn
+    yield conn
+    close_db(conn)
 
 
 def test_delivery_probabilities_match_the_database(solved):
@@ -75,6 +76,18 @@ def test_cli_end_to_end(tmp_path, capsys):
     assert cli.main(["evaluate", "--db", path, "--run", "mock-run-1", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert {"wls", "consensus(wls)", "centroid"} <= set(out["solvers"])
+
+
+def test_cli_end_to_end_on_postgres():
+    conn = open_db("postgres")  # skips when no server is reachable
+    schema = conn.schema
+    try:
+        base = ["--db", PG_URL, "--schema", schema]
+        assert cli.main(["mock", *base, "--interval-s", "60", "--sigma-ns", "50"]) == 0
+        assert cli.main(["solve", *base, "--run", "mock-run-1", "--solver", "wls", "--sigma-ns", "50"]) == 0
+        assert cli.main(["evaluate", *base, "--run", "mock-run-1", "--json"]) == 0
+    finally:
+        close_db(conn)
 
 
 def test_plots_are_written(solved, tmp_path):

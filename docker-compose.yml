@@ -1,0 +1,17 @@
+# Local PostgreSQL for development and tests only. The credentials are throwaway values for this
+# local container, which listens on localhost only.
+services:
+  postgres:
+    image: postgres:17
+    container_name: lora-tdoa-pg
+    environment:
+      POSTGRES_USER: lora_tdoa
+      POSTGRES_PASSWORD: lora_tdoa
+      POSTGRES_DB: lora_tdoa
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lora_tdoa -d lora_tdoa"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

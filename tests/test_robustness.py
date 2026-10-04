@@ -1,7 +1,7 @@
 import numpy as np
 from helpers import COAST_GATEWAYS, config, error_m, make_observations
 
-from lora_tdoa import db, evaluation, mock
+from lora_tdoa import evaluation, mock
 from lora_tdoa.pipeline import SolveSettings, make_solver, solve_run
 from lora_tdoa.solvers.grid import GridML
 from lora_tdoa.solvers.wls import WLS
@@ -34,9 +34,7 @@ def test_noisy_four_gateway_fixes_never_run_away():
             assert fix.status == "no_convergence"
 
 
-def test_evaluation_filters_count_as_no_fix():
-    conn = db.connect()
-    db.create_schema(conn)
+def test_evaluation_filters_count_as_no_fix(conn):
     mock.generate(conn, mock.MockConfig(tx_interval_s=60.0, timing_sigma_ns=300.0))
     solve_run(conn, "mock-run-1", make_solver("wls"), SolveSettings(sigma_ns=300.0))
     all_fixes = evaluation.evaluate(conn, "mock-run-1").solvers["wls"]

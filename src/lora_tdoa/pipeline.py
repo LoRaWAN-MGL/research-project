@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -47,7 +46,7 @@ class SolveSettings:
     min_gateways: int = 3
 
 
-def _gateway_rows(conn: sqlite3.Connection, run_id: str):
+def _gateway_rows(conn: db.Conn, run_id: str):
     return conn.execute(
         """SELECT DISTINCT g.gateway_id, g.latitude_deg, g.longitude_deg, g.height_m
            FROM gateways g JOIN receptions r ON r.gateway_id = g.gateway_id
@@ -55,7 +54,7 @@ def _gateway_rows(conn: sqlite3.Connection, run_id: str):
            ORDER BY g.gateway_id""", (run_id,)).fetchall()
 
 
-def _calibration(conn: sqlite3.Connection, gateway_id: str, at: str | None):
+def _calibration(conn: db.Conn, gateway_id: str, at: str | None):
     """Calibration valid at `at` (the run start), else the latest one. Returns (id, correction ns)."""
     if at is None:
         row = conn.execute(
@@ -69,7 +68,7 @@ def _calibration(conn: sqlite3.Connection, gateway_id: str, at: str | None):
     return (None, 0.0) if row is None else (row[0], float(row[1]) + float(row[2]))
 
 
-def solve_run(conn: sqlite3.Connection, run_id: str, solver: Solver,
+def solve_run(conn: db.Conn, run_id: str, solver: Solver,
               settings: SolveSettings | None = None) -> dict[str, int]:
     """Solve every uplink of a run and store the estimates. Re-running replaces the same estimates."""
     st = settings or SolveSettings()

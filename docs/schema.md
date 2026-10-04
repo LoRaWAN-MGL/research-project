@@ -80,6 +80,8 @@ All fields below were read in ChirpStack's protobuf files (`gw.proto`, `integrat
 
 ## 4. Database engine: recommendation
 
+**Status of the portability claim:** the DDL loads unchanged on PostgreSQL 17 and the whole test suite plus a mock campaign give identical results on SQLite and PostgreSQL (checked 2026-10-04 against a local Docker container, see README). One real portability bug was found that way: `REAL` is 4 bytes in PostgreSQL, so floating point columns are now `DOUBLE PRECISION`.
+
 **Recommendation: PostgreSQL as the system of record, SQLite for development. Treat InfluxDB as an optional secondary sink, not the primary store.**
 
 Reasons:

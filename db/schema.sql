@@ -4,6 +4,8 @@
 --   * No autoincrement keys. Keys are natural (ChirpStack ids) or client-generated UUID text,
 --     because SQLite and PostgreSQL disagree on autoincrement syntax.
 --   * Integers that can exceed 32 bits use BIGINT (PostgreSQL INTEGER is 32-bit).
+--   * Floating point columns are DOUBLE PRECISION, because PostgreSQL REAL is only 4 bytes (about
+--     0.2 m of rounding error in a latitude near 56). SQLite treats DOUBLE PRECISION as REAL.
 --   * Anything measured in nanoseconds is a BIGINT of integer nanoseconds, never TIMESTAMP and
 --     never REAL. PostgreSQL TIMESTAMP has microsecond resolution, and a float64 near 1.4e18
 --     (GPS or Unix time in ns) has a spacing of 256 ns.
@@ -26,9 +28,9 @@ CREATE TABLE runs (
     ended_at                TIMESTAMP,
     vessel                  TEXT,
     spreading_factor        INTEGER CHECK (spreading_factor BETWEEN 7 AND 12),
-    tx_power_dbm            REAL,
+    tx_power_dbm            DOUBLE PRECISION,
     adr_enabled             BOOLEAN NOT NULL DEFAULT FALSE,
-    node_antenna_height_m   REAL,
+    node_antenna_height_m   DOUBLE PRECISION,
     sea_state               INTEGER,     -- scale to be fixed by the team (Douglas 0-9 suggested)
     weather_json            TEXT,
     config_json             TEXT,        -- mock generator config, or campaign settings
@@ -45,9 +47,9 @@ CREATE TABLE devices (
 CREATE TABLE gateways (
     gateway_id          TEXT PRIMARY KEY,   -- ChirpStack gateway id, 16 hex chars, lowercase
     name                TEXT,
-    latitude_deg        REAL NOT NULL CHECK (latitude_deg BETWEEN -90 AND 90),
-    longitude_deg       REAL NOT NULL CHECK (longitude_deg BETWEEN -180 AND 180),
-    height_m            REAL NOT NULL,      -- antenna phase centre, see height_reference
+    latitude_deg        DOUBLE PRECISION NOT NULL CHECK (latitude_deg BETWEEN -90 AND 90),
+    longitude_deg       DOUBLE PRECISION NOT NULL CHECK (longitude_deg BETWEEN -180 AND 180),
+    height_m            DOUBLE PRECISION NOT NULL,      -- antenna phase centre, see height_reference
     height_reference    TEXT NOT NULL DEFAULT 'wgs84_ellipsoid'
                         CHECK (height_reference IN ('wgs84_ellipsoid', 'msl')),
     position_source     TEXT NOT NULL
@@ -63,8 +65,8 @@ CREATE TABLE gateway_calibrations (
     gateway_id              TEXT NOT NULL REFERENCES gateways (gateway_id),
     valid_from              TIMESTAMP NOT NULL,
     valid_to                TIMESTAMP,                  -- NULL means still valid
-    cable_delay_ns          REAL NOT NULL DEFAULT 0,
-    calibration_offset_ns   REAL NOT NULL DEFAULT 0,
+    cable_delay_ns          DOUBLE PRECISION NOT NULL DEFAULT 0,
+    calibration_offset_ns   DOUBLE PRECISION NOT NULL DEFAULT 0,
     method                  TEXT,
     notes                   TEXT
 );
@@ -76,8 +78,8 @@ CREATE TABLE gateway_health (
     gnss_locked         BOOLEAN,
     satellites_used     INTEGER,
     pps_present         BOOLEAN,
-    reported_latitude_deg   REAL,
-    reported_longitude_deg  REAL,
+    reported_latitude_deg   DOUBLE PRECISION,
+    reported_longitude_deg  DOUBLE PRECISION,
     detail_json         TEXT,
     PRIMARY KEY (gateway_id, observed_at, source)
 );
@@ -107,13 +109,13 @@ CREATE TABLE uplinks (
     bandwidth_hz        INTEGER,
     code_rate           TEXT,
     payload_hex         TEXT,
-    gps_latitude_deg    REAL CHECK (gps_latitude_deg BETWEEN -90 AND 90),
-    gps_longitude_deg   REAL CHECK (gps_longitude_deg BETWEEN -180 AND 180),
-    gps_altitude_m      REAL,
+    gps_latitude_deg    DOUBLE PRECISION CHECK (gps_latitude_deg BETWEEN -90 AND 90),
+    gps_longitude_deg   DOUBLE PRECISION CHECK (gps_longitude_deg BETWEEN -180 AND 180),
+    gps_altitude_m      DOUBLE PRECISION,
     gps_time            TIMESTAMP,                  -- GPS fix time from the payload, UTC
     gps_fix_quality     INTEGER,
     gps_satellites      INTEGER,
-    gps_hdop            REAL,
+    gps_hdop            DOUBLE PRECISION,
     raw_event_id        TEXT REFERENCES raw_events (raw_event_id),
     UNIQUE (run_id, dev_eui, session, f_cnt)
 );
@@ -129,8 +131,8 @@ CREATE TABLE receptions (
     context_hex                 TEXT,
     gateway_time                TIMESTAMP,
     network_time                TIMESTAMP,
-    rssi_dbm                    REAL,
-    snr_db                      REAL,
+    rssi_dbm                    DOUBLE PRECISION,
+    snr_db                      DOUBLE PRECISION,
     channel                     INTEGER,
     rf_chain                    INTEGER,
     board                       INTEGER,
@@ -146,15 +148,15 @@ CREATE TABLE node_log (
     session             INTEGER NOT NULL DEFAULT 0,
     f_cnt               BIGINT NOT NULL,
     logged_at_node      TIMESTAMP,          -- node clock, informational only, never a join key
-    gps_latitude_deg    REAL CHECK (gps_latitude_deg BETWEEN -90 AND 90),
-    gps_longitude_deg   REAL CHECK (gps_longitude_deg BETWEEN -180 AND 180),
-    gps_altitude_m      REAL,
+    gps_latitude_deg    DOUBLE PRECISION CHECK (gps_latitude_deg BETWEEN -90 AND 90),
+    gps_longitude_deg   DOUBLE PRECISION CHECK (gps_longitude_deg BETWEEN -180 AND 180),
+    gps_altitude_m      DOUBLE PRECISION,
     gps_time            TIMESTAMP,
     gps_fix_quality     INTEGER,
     gps_satellites      INTEGER,
-    gps_hdop            REAL,
+    gps_hdop            DOUBLE PRECISION,
     spreading_factor    INTEGER CHECK (spreading_factor BETWEEN 7 AND 12),
-    tx_power_dbm        REAL,
+    tx_power_dbm        DOUBLE PRECISION,
     frequency_hz        BIGINT,
     notes               TEXT,
     PRIMARY KEY (run_id, dev_eui, session, f_cnt)
@@ -170,14 +172,14 @@ CREATE TABLE position_estimates (
     params_json             TEXT NOT NULL,      -- reference rule, weights, calibration ids, grid step
     status                  TEXT NOT NULL
                             CHECK (status IN ('ok', 'too_few_gateways', 'no_convergence', 'rejected', 'error')),
-    latitude_deg            REAL,
-    longitude_deg           REAL,
-    altitude_m              REAL,
-    sigma_major_m           REAL,
-    sigma_minor_m           REAL,
-    orientation_deg         REAL,               -- of the major axis, clockwise from north
-    hdop                    REAL,
-    rms_residual_ns         REAL,
+    latitude_deg            DOUBLE PRECISION,
+    longitude_deg           DOUBLE PRECISION,
+    altitude_m              DOUBLE PRECISION,
+    sigma_major_m           DOUBLE PRECISION,
+    sigma_minor_m           DOUBLE PRECISION,
+    orientation_deg         DOUBLE PRECISION,               -- of the major axis, clockwise from north
+    hdop                    DOUBLE PRECISION,
+    rms_residual_ns         DOUBLE PRECISION,
     n_gateways_available    INTEGER NOT NULL,
     n_gateways_used         INTEGER NOT NULL,
     reference_gateway_id    TEXT REFERENCES gateways (gateway_id),
@@ -191,17 +193,17 @@ CREATE TABLE estimate_gateways (
     estimate_id     TEXT NOT NULL REFERENCES position_estimates (estimate_id),
     gateway_id      TEXT NOT NULL REFERENCES gateways (gateway_id),
     used            BOOLEAN NOT NULL,
-    residual_ns     REAL,
-    weight          REAL,
+    residual_ns     DOUBLE PRECISION,
+    weight          DOUBLE PRECISION,
     PRIMARY KEY (estimate_id, gateway_id)
 );
 
 -- Ground truth that only exists for mock data.
 CREATE TABLE mock_truth (
     uplink_id               TEXT PRIMARY KEY REFERENCES uplinks (uplink_id),
-    true_latitude_deg       REAL NOT NULL,
-    true_longitude_deg      REAL NOT NULL,
-    true_altitude_m         REAL NOT NULL,
+    true_latitude_deg       DOUBLE PRECISION NOT NULL,
+    true_longitude_deg      DOUBLE PRECISION NOT NULL,
+    true_altitude_m         DOUBLE PRECISION NOT NULL,
     leg                     TEXT                -- 'transect' or 'stationary'
 );
 

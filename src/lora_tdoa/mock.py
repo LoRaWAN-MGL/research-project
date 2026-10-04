@@ -9,7 +9,6 @@ data from field data except through runs.data_source and the mock_truth table.
 from __future__ import annotations
 
 import json
-import sqlite3
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -145,7 +144,7 @@ def track_samples(cfg: MockConfig) -> list[tuple[float, float, str]]:
     return out
 
 
-def generate(conn: sqlite3.Connection, cfg: MockConfig | None = None) -> dict[str, int]:
+def generate(conn: db.Conn, cfg: MockConfig | None = None) -> dict[str, int]:
     """Write one mock run into the database. Returns counts."""
     cfg = cfg or MockConfig()
     rng = np.random.default_rng(cfg.seed)

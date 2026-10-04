@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from .db import Conn
 from .geo import LocalFrame, horizontal_error_m
 
 
@@ -67,7 +67,7 @@ def cdf(errors_m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return x, (np.arange(1, len(x) + 1) / len(x) if len(x) else x)
 
 
-def evaluate(conn: sqlite3.Connection, run_id: str, truth: str = "payload",
+def evaluate(conn: Conn, run_id: str, truth: str = "payload",
              cell_m: float = 5_000.0, exclude_ambiguous: bool = False,
              max_hdop: float | None = None) -> Report:
     """Compare every stored solver's fixes with the truth. truth is 'payload' or 'mock'.
