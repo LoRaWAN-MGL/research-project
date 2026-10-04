@@ -7,10 +7,14 @@ name = "lora-tdoa"
 version = "0.1.0"
 description = "LoRaWAN TDoA positioning pilot for vessels in the Oresund"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pyproj"]
+plots = ["matplotlib"]
+
+[project.scripts]
+lora-tdoa = "lora_tdoa.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
