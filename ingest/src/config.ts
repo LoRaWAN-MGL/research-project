@@ -32,6 +32,10 @@ export function loadPageSize(env: NodeJS.ProcessEnv = process.env): number {
   return z.coerce.number().int().min(1).max(1000).parse(env.PAGE_SIZE ?? "200");
 }
 
+export function loadDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return z.string().min(1, "DATABASE_URL is not set").parse(env.DATABASE_URL);
+}
+
 /** MQTT username and the path segment in topics: `<application-id>@<tenant-id>`. */
 export function mqttUser(cfg: TtnConfig): string {
   return `${cfg.applicationId}@${cfg.tenantId}`;

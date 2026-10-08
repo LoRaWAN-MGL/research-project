@@ -1,5 +1,6 @@
-// Entry point. Step 2 only has the spike verbs; migrate | listen | backfill | serve come later.
-import { loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
+// Entry point. Verbs so far: migrate and the capture-* spike commands; listen | backfill | serve come later.
+import { loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
+import { createDb, runMigrations } from "./db/client.js";
 import { log } from "./log.js";
 import { RawWriter } from "./raw/rawWriter.js";
 import { startMqttListener } from "./ttn/mqttListener.js";
@@ -60,7 +61,18 @@ async function captureMqtt(): Promise<void> {
   log.info({ received: n }, "mqtt capture done");
 }
 
+async function migrateDb(): Promise<void> {
+  const { db, pool } = createDb(loadDatabaseUrl());
+  try {
+    await runMigrations(db);
+    log.info("migrations applied");
+  } finally {
+    await pool.end();
+  }
+}
+
 const verbs: Record<string, () => Promise<void>> = {
+  migrate: migrateDb,
   "capture-storage": captureStorage,
   "capture-mqtt": captureMqtt,
 };
