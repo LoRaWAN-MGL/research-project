@@ -1,7 +1,10 @@
-// Entry point. Verbs so far: migrate and the capture-* spike commands; listen | backfill | serve come later.
+// Entry point. Verbs so far: migrate, import-file and the capture-* spike commands; listen | backfill | serve come later.
+import { readFile } from "node:fs/promises";
 import { loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
 import { createDb, runMigrations } from "./db/client.js";
+import { insertUplink } from "./db/repo.js";
 import { log } from "./log.js";
+import { parseUplink } from "./parse/uplink.js";
 import { RawWriter } from "./raw/rawWriter.js";
 import { startMqttListener } from "./ttn/mqttListener.js";
 import { fetchStoredUplinks } from "./ttn/storageClient.js";
@@ -71,8 +74,39 @@ async function migrateDb(): Promise<void> {
   }
 }
 
+/** Loads a raw NDJSON file (from data/raw) through the same parse + insert path as live ingest. */
+async function importFile(): Promise<void> {
+  const path = process.argv[3];
+  const source = flag("source");
+  if (!path || path.startsWith("--") || (source !== "mqtt" && source !== "storage")) {
+    throw new Error("usage: import-file <file.ndjson> --source mqtt|storage");
+  }
+  const { db, pool } = createDb(loadDatabaseUrl());
+  const tally = { read: 0, inserted: 0, duplicate: 0, invalid: 0, receptions: 0 };
+  try {
+    for (const line of (await readFile(path, "utf8")).split("\n")) {
+      if (!line.trim()) continue;
+      tally.read++;
+      try {
+        const result = await insertUplink(db, parseUplink(line), line, source);
+        if (result.status === "inserted") {
+          tally.inserted++;
+          tally.receptions += result.receptions;
+        } else tally.duplicate++;
+      } catch (err) {
+        tally.invalid++;
+        log.error({ line: tally.read, err: err instanceof Error ? err.message : String(err) }, "message skipped");
+      }
+    }
+  } finally {
+    await pool.end();
+  }
+  log.info({ path, source, ...tally }, "import done");
+}
+
 const verbs: Record<string, () => Promise<void>> = {
   migrate: migrateDb,
+  "import-file": importFile,
   "capture-storage": captureStorage,
   "capture-mqtt": captureMqtt,
 };

@@ -28,8 +28,8 @@ export function parseUplink(rawMessage: string): ParsedUplink {
   } catch (err) {
     throw new ParseError(`not valid JSON: ${(err as Error).message}`);
   }
-  const wrapped = (json as { result?: unknown } | null)?.result;
-  const parsed = uplinkEnvelope.safeParse(wrapped ?? json);
+  const original = (json as { result?: unknown } | null)?.result ?? json;
+  const parsed = uplinkEnvelope.safeParse(original);
   if (!parsed.success) {
     throw new ParseError(`unexpected message shape: ${parsed.error.message.slice(0, 500)}`);
   }
@@ -40,6 +40,7 @@ export function parseUplink(rawMessage: string): ParsedUplink {
   const gps = extractGps(up.decoded_payload);
   const ttnLoc = up.locations?.["frm-payload"];
 
+  const originalRx = (original as { uplink_message: { rx_metadata?: unknown[] } }).uplink_message.rx_metadata ?? [];
   const gatewayById = new Map<string, GatewayRow>();
   const receptionRows: ReceptionRow[] = (up.rx_metadata ?? []).map((rx, rxIndex) => {
     const gw = rx.gateway_ids;
@@ -67,7 +68,8 @@ export function parseUplink(rawMessage: string): ParsedUplink {
       snrDb: rx.snr ?? null,
       channelIndex: rx.channel_index ?? null,
       gatewayReceivedAt: rx.received_at ?? null,
-      rxJson: rx,
+      // The entry as TTN sent it, not the zod output (which holds BigInts that JSON cannot carry).
+      rxJson: originalRx[rxIndex],
     };
   });
 
