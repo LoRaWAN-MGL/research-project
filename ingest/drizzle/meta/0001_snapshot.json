@@ -1,0 +1,716 @@
+{
+  "id": "ea2351b9-d1e6-47f2-ab00-5bffc87a669e",
+  "prevId": "2a2f3744-a6b3-47d3-a580-114f4d251b28",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "ttn.devices": {
+      "name": "devices",
+      "schema": "ttn",
+      "columns": {
+        "dev_eui": {
+          "name": "dev_eui",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "application_id": {
+          "name": "application_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dev_addr": {
+          "name": "dev_addr",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "join_eui": {
+          "name": "join_eui",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_seen": {
+          "name": "first_seen",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen": {
+          "name": "last_seen",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ttn.gateways": {
+      "name": "gateways",
+      "schema": "ttn",
+      "columns": {
+        "gateway_id": {
+          "name": "gateway_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "eui": {
+          "name": "eui",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "latitude_deg": {
+          "name": "latitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "longitude_deg": {
+          "name": "longitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "altitude_m": {
+          "name": "altitude_m",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location_source": {
+          "name": "location_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_seen": {
+          "name": "first_seen",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen": {
+          "name": "last_seen",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ttn.ingest_runs": {
+      "name": "ingest_runs",
+      "schema": "ttn",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "name": "ingest_runs_id_seq",
+            "increment": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "startWith": "1",
+            "cache": "1",
+            "cycle": false,
+            "schema": "ttn",
+            "type": "always"
+          }
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fetched": {
+          "name": "fetched",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inserted": {
+          "name": "inserted",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "duplicates": {
+          "name": "duplicates",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "with_fine_ts": {
+          "name": "with_fine_ts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "without_fine_ts": {
+          "name": "without_fine_ts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ttn.ingest_state": {
+      "name": "ingest_state",
+      "schema": "ttn",
+      "columns": {
+        "stream": {
+          "name": "stream",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "cursor_received_at": {
+          "name": "cursor_received_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_success_at": {
+          "name": "last_success_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_message_at": {
+          "name": "last_message_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rows_total": {
+          "name": "rows_total",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ttn.receptions": {
+      "name": "receptions",
+      "schema": "ttn",
+      "columns": {
+        "uplink_id": {
+          "name": "uplink_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rx_index": {
+          "name": "rx_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gateway_id": {
+          "name": "gateway_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "antenna_index": {
+          "name": "antenna_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rx_time": {
+          "name": "rx_time",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_time": {
+          "name": "gps_time",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "concentrator_timestamp_us": {
+          "name": "concentrator_timestamp_us",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fine_timestamp_ns": {
+          "name": "fine_timestamp_ns",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "encrypted_fine_timestamp": {
+          "name": "encrypted_fine_timestamp",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "encrypted_fine_timestamp_key_id": {
+          "name": "encrypted_fine_timestamp_key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rssi_dbm": {
+          "name": "rssi_dbm",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_rssi_dbm": {
+          "name": "channel_rssi_dbm",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "snr_db": {
+          "name": "snr_db",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_index": {
+          "name": "channel_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gateway_received_at": {
+          "name": "gateway_received_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rx_json": {
+          "name": "rx_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "receptions_gateway_idx": {
+          "name": "receptions_gateway_idx",
+          "columns": [
+            {
+              "expression": "gateway_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "receptions_uplink_id_uplinks_id_fk": {
+          "name": "receptions_uplink_id_uplinks_id_fk",
+          "tableFrom": "receptions",
+          "columnsFrom": [
+            "uplink_id"
+          ],
+          "tableTo": "uplinks",
+          "schemaTo": "ttn",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "receptions_gateway_id_gateways_gateway_id_fk": {
+          "name": "receptions_gateway_id_gateways_gateway_id_fk",
+          "tableFrom": "receptions",
+          "columnsFrom": [
+            "gateway_id"
+          ],
+          "tableTo": "gateways",
+          "schemaTo": "ttn",
+          "columnsTo": [
+            "gateway_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "receptions_uplink_id_rx_index_pk": {
+          "name": "receptions_uplink_id_rx_index_pk",
+          "columns": [
+            "uplink_id",
+            "rx_index"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ttn.uplinks": {
+      "name": "uplinks",
+      "schema": "ttn",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "name": "uplinks_id_seq",
+            "increment": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "startWith": "1",
+            "cache": "1",
+            "cycle": false,
+            "schema": "ttn",
+            "type": "always"
+          }
+        },
+        "dev_eui": {
+          "name": "dev_eui",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "network_received_at": {
+          "name": "network_received_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "f_cnt": {
+          "name": "f_cnt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "f_port": {
+          "name": "f_port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "frm_payload": {
+          "name": "frm_payload",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decoded_payload": {
+          "name": "decoded_payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "frequency_hz": {
+          "name": "frequency_hz",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "spreading_factor": {
+          "name": "spreading_factor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bandwidth_hz": {
+          "name": "bandwidth_hz",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "coding_rate": {
+          "name": "coding_rate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consumed_airtime_s": {
+          "name": "consumed_airtime_s",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "packet_error_rate": {
+          "name": "packet_error_rate",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "net_id": {
+          "name": "net_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cluster_id": {
+          "name": "cluster_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_fix": {
+          "name": "gps_fix",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_latitude_deg": {
+          "name": "gps_latitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_longitude_deg": {
+          "name": "gps_longitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_altitude_m": {
+          "name": "gps_altitude_m",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_hdop": {
+          "name": "gps_hdop",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gps_satellites": {
+          "name": "gps_satellites",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ttn_location_latitude_deg": {
+          "name": "ttn_location_latitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ttn_location_longitude_deg": {
+          "name": "ttn_location_longitude_deg",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ttn_location_altitude_m": {
+          "name": "ttn_location_altitude_m",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ttn_location_source": {
+          "name": "ttn_location_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "simulated": {
+          "name": "simulated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "raw": {
+          "name": "raw",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ingested_at": {
+          "name": "ingested_at",
+          "type": "timestamp(6) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uplinks_received_at_idx": {
+          "name": "uplinks_received_at_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "uplinks_dev_received_idx": {
+          "name": "uplinks_dev_received_idx",
+          "columns": [
+            {
+              "expression": "dev_eui",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "uplinks_dev_eui_devices_dev_eui_fk": {
+          "name": "uplinks_dev_eui_devices_dev_eui_fk",
+          "tableFrom": "uplinks",
+          "columnsFrom": [
+            "dev_eui"
+          ],
+          "tableTo": "devices",
+          "schemaTo": "ttn",
+          "columnsTo": [
+            "dev_eui"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uplinks_dev_fcnt_received_key": {
+          "name": "uplinks_dev_fcnt_received_key",
+          "columns": [
+            "dev_eui",
+            "f_cnt",
+            "received_at"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "uplinks_source_check": {
+          "name": "uplinks_source_check",
+          "value": "\"ttn\".\"uplinks\".\"source\" in ('mqtt', 'storage')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "ttn": "ttn"
+  },
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
