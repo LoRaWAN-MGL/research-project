@@ -43,17 +43,19 @@ export class RawWriter {
   }
 }
 
-/** `received_at` of an MQTT message (top level) or a storage line (`result.received_at`). */
-export function receivedAtOf(line: string): Date {
+/** `received_at` text of an MQTT message (top level) or a storage line (`result.received_at`), as sent. */
+export function receivedAtText(line: string): string | null {
   try {
     const obj = JSON.parse(line) as { received_at?: string; result?: { received_at?: string } };
     const ts = obj.received_at ?? obj.result?.received_at;
-    if (ts) {
-      const d = new Date(ts);
-      if (!Number.isNaN(d.getTime())) return d;
-    }
+    return ts && !Number.isNaN(new Date(ts).getTime()) ? ts : null;
   } catch {
-    // fall through: unparseable lines are still stored, under today's date
+    return null;
   }
-  return new Date();
+}
+
+/** Same as receivedAtText as a Date; unparseable lines are stored under today's date. */
+export function receivedAtOf(line: string): Date {
+  const ts = receivedAtText(line);
+  return ts ? new Date(ts) : new Date();
 }
