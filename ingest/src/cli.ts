@@ -1,6 +1,6 @@
 // Entry point. Verbs: migrate | listen | backfill | serve | import-file, plus capture-* spike commands.
 import { readFile } from "node:fs/promises";
-import { loadBackfillSettings, loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
+import { loadApiSettings, loadBackfillSettings, loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
 import { createDb, runMigrations } from "./db/client.js";
 import { insertUplink } from "./db/repo.js";
 import { runBackfill } from "./ingest/backfill.js";
@@ -135,7 +135,8 @@ function service(parts: SupervisorParts): () => Promise<void> {
     const { db, pool } = createDb(loadDatabaseUrl());
     await runMigrations(db);
     const backfill = loadBackfillSettings();
-    const supervisor = startSupervisor(
+    const api = loadApiSettings();
+    const supervisor = await startSupervisor(
       {
         db,
         pool,
@@ -144,9 +145,11 @@ function service(parts: SupervisorParts): () => Promise<void> {
         pageSize: loadPageSize(),
         backfillIntervalSec: backfill.intervalSec,
         initialWindow: backfill.initialWindow,
+        api: api ?? undefined,
       },
       parts,
     );
+    if (!api) log.warn("API_KEY is not set: the read API is disabled");
     log.info(parts, "service started; Ctrl+C or SIGTERM to stop");
     await new Promise<void>((resolve) => {
       for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => resolve());

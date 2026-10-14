@@ -71,7 +71,7 @@ beforeAll(async () => {
     tenantId: "ttn",
     apiKey: "not-a-real-key-for-tests",
   };
-  supervisor = startSupervisor(
+  supervisor = await startSupervisor(
     { db: t.db, pool: t.pool, ttn, rawDir, pageSize: 10, backfillIntervalSec: 900, initialWindow: "24h" },
     { mqtt: true, backfill: false },
   );

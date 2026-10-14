@@ -1,12 +1,14 @@
+import type { FastifyInstance } from "fastify";
 import type pg from "pg";
-import type { TtnConfig } from "../config.js";
+import { BackfillBusy, buildServer } from "../api/server.js";
+import type { ApiSettings, TtnConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import { getStreamState } from "../db/repo.js";
 import { log } from "../log.js";
 import { RawWriter } from "../raw/rawWriter.js";
 import { startMqttListener, type Listener } from "../ttn/mqttListener.js";
 import { fetchStoredUplinks } from "../ttn/storageClient.js";
-import { pgTimestampToDate, runBackfill } from "./backfill.js";
+import { pgTimestampToDate, runBackfill, type BackfillStats } from "./backfill.js";
 import { Pipeline } from "./pipeline.js";
 
 export interface SupervisorEnv {
@@ -17,6 +19,8 @@ export interface SupervisorEnv {
   pageSize: number;
   backfillIntervalSec: number;
   initialWindow: string;
+  /** Start the read API too. Omit to run ingest only. */
+  api?: ApiSettings;
 }
 
 export interface SupervisorParts {
@@ -35,7 +39,7 @@ export interface Supervisor {
  * Runs the permanent part of the service: live MQTT listener plus periodic backfill. Everything
  * funnels through one Pipeline. MQTT messages are processed one at a time, in arrival order.
  */
-export function startSupervisor(env: SupervisorEnv, parts: SupervisorParts): Supervisor {
+export async function startSupervisor(env: SupervisorEnv, parts: SupervisorParts): Promise<Supervisor> {
   const raw = new RawWriter(env.rawDir);
   const pipeline = new Pipeline(env.db, raw);
   let stopping = false;
@@ -58,32 +62,50 @@ export function startSupervisor(env: SupervisorEnv, parts: SupervisorParts): Sup
     });
   }
 
-  // --- periodic backfill ---
+  // --- backfill: one at a time, whether started by the timer or by POST /api/ingest/run ---
+  let inFlight: Promise<BackfillStats> | null = null;
+  const backfillNow = (): Promise<BackfillStats> => {
+    if (inFlight) throw new BackfillBusy();
+    inFlight = runBackfill(
+      { db: env.db, pipeline, pageSize: env.pageSize, fetchPage: (q) => fetchStoredUplinks(env.ttn, q) },
+      { initialWindow: env.initialWindow },
+    ).finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+
   let timer: NodeJS.Timeout | undefined;
-  let backfillRunning: Promise<void> = Promise.resolve();
-  const tick = () => {
-    backfillRunning = (async () => {
-      try {
-        await runBackfill(
-          { db: env.db, pipeline, pageSize: env.pageSize, fetchPage: (q) => fetchStoredUplinks(env.ttn, q) },
-          { initialWindow: env.initialWindow },
-        );
-      } catch (err) {
+  const tick = async () => {
+    try {
+      await backfillNow();
+    } catch (err) {
+      if (!(err instanceof BackfillBusy)) {
         log.error({ err: err instanceof Error ? err.message : String(err) }, "backfill failed; will retry");
       }
-      await warnIfStale(env.db);
-      if (!stopping) timer = setTimeout(tick, env.backfillIntervalSec * 1000);
-    })();
+    }
+    await warnIfStale(env.db);
+    if (!stopping) timer = setTimeout(() => void tick(), env.backfillIntervalSec * 1000);
   };
-  if (parts.backfill) tick();
+  const firstTick = parts.backfill ? tick() : Promise.resolve();
+
+  // --- read API (only when an API key is configured) ---
+  let api: FastifyInstance | undefined;
+  if (env.api) {
+    api = buildServer({ db: env.db, apiKey: env.api.apiKey, triggerBackfill: backfillNow });
+    await api.listen({ host: env.api.host, port: env.api.port });
+    log.info({ host: env.api.host, port: env.api.port }, "api listening");
+  }
 
   return {
     async stop() {
       stopping = true;
       if (timer) clearTimeout(timer);
+      await api?.close();
       await listener?.close();
       await queue;
-      await backfillRunning;
+      await firstTick;
+      await inFlight?.catch(() => undefined);
       await raw.close();
       await env.pool.end();
       log.info("stopped cleanly");

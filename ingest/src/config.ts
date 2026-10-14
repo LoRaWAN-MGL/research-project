@@ -40,6 +40,25 @@ export function loadBackfillSettings(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
+export interface ApiSettings {
+  apiKey: string;
+  host: string;
+  port: number;
+}
+
+/**
+ * The read API is enabled only when API_KEY is set, so it can never start unprotected.
+ * Default bind is localhost; in Docker set API_HOST=0.0.0.0 and publish the port deliberately.
+ */
+export function loadApiSettings(env: NodeJS.ProcessEnv = process.env): ApiSettings | null {
+  if (!env.API_KEY) return null;
+  return {
+    apiKey: z.string().min(16, "API_KEY must be at least 16 characters").parse(env.API_KEY),
+    host: env.API_HOST ?? "127.0.0.1",
+    port: z.coerce.number().int().min(1).max(65535).parse(env.API_PORT ?? "3000"),
+  };
+}
+
 export function loadDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return z.string().min(1, "DATABASE_URL is not set").parse(env.DATABASE_URL);
 }
