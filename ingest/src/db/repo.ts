@@ -1,9 +1,72 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { ParsedUplink } from "../parse/uplink.js";
 import type { Db } from "./client.js";
-import { devices, gateways, receptions, uplinks } from "./schema.js";
+import { devices, gateways, ingestRuns, ingestState, receptions, uplinks } from "./schema.js";
 
 export type MessageSource = "mqtt" | "storage";
+
+/** Is this exact message (same device, frame counter and event time) already stored? */
+export async function uplinkExists(
+  db: Db,
+  key: { devEui: string; fCnt: number; receivedAt: string },
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: uplinks.id })
+    .from(uplinks)
+    .where(and(eq(uplinks.devEui, key.devEui), eq(uplinks.fCnt, key.fCnt), eq(uplinks.receivedAt, key.receivedAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+export type StreamName = "mqtt" | "storage";
+
+/** Read where a stream got to (cursor for storage, last-message time for mqtt). */
+export async function getStreamState(db: Db, stream: StreamName) {
+  const rows = await db.select().from(ingestState).where(eq(ingestState.stream, stream)).limit(1);
+  return rows[0] ?? null;
+}
+
+/** Creates the stream's row on first use, then updates only the fields given. */
+export async function updateStreamState(
+  db: Db,
+  stream: StreamName,
+  patch: {
+    cursorReceivedAt?: string;
+    lastSuccessAt?: string;
+    lastMessageAt?: string;
+    lastError?: string | null;
+    addRows?: number;
+  },
+): Promise<void> {
+  const { addRows, ...fields } = patch;
+  await db
+    .insert(ingestState)
+    .values({ stream, ...fields, rowsTotal: addRows ?? 0 })
+    .onConflictDoUpdate({
+      target: ingestState.stream,
+      set: {
+        ...fields,
+        ...(addRows ? { rowsTotal: sql`${ingestState.rowsTotal} + ${addRows}` } : {}),
+      },
+    });
+}
+
+export async function startRun(db: Db, source: StreamName): Promise<number> {
+  const [row] = await db.insert(ingestRuns).values({ source }).returning({ id: ingestRuns.id });
+  return row!.id;
+}
+
+export async function finishRun(
+  db: Db,
+  id: number,
+  stats: { fetched: number; inserted: number; duplicates: number; withFineTs: number; withoutFineTs: number },
+  error?: string,
+): Promise<void> {
+  await db
+    .update(ingestRuns)
+    .set({ ...stats, error: error ?? null, finishedAt: sql`now()` })
+    .where(eq(ingestRuns.id, id));
+}
 
 export type InsertResult =
   | { status: "duplicate" }
