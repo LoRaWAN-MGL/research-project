@@ -26,7 +26,7 @@ export async function createTestDb() {
     db,
     pool,
     async drop() {
-      await pool.end();
+      await pool.end().catch(() => {}); // a test may already have ended it via supervisor.stop()
       const a = new pg.Client({ connectionString: adminUrl });
       await a.connect();
       await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
