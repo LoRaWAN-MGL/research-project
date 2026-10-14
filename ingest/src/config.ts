@@ -32,6 +32,14 @@ export function loadPageSize(env: NodeJS.ProcessEnv = process.env): number {
   return z.coerce.number().int().min(1).max(1000).parse(env.PAGE_SIZE ?? "200");
 }
 
+export function loadBackfillSettings(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    intervalSec: z.coerce.number().int().min(30).parse(env.BACKFILL_INTERVAL_SEC ?? "900"),
+    // Used only on the very first run; TTN storage keeps roughly 24 h.
+    initialWindow: z.string().regex(/^\d+[hm]$/).parse(env.BACKFILL_INITIAL_WINDOW ?? "24h"),
+  };
+}
+
 export function loadDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return z.string().min(1, "DATABASE_URL is not set").parse(env.DATABASE_URL);
 }

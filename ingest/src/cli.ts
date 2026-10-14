@@ -1,8 +1,11 @@
-// Entry point. Verbs so far: migrate, import-file and the capture-* spike commands; listen | backfill | serve come later.
+// Entry point. Verbs: migrate | listen | backfill | serve | import-file, plus capture-* spike commands.
 import { readFile } from "node:fs/promises";
-import { loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
+import { loadBackfillSettings, loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
 import { createDb, runMigrations } from "./db/client.js";
 import { insertUplink } from "./db/repo.js";
+import { runBackfill } from "./ingest/backfill.js";
+import { Pipeline } from "./ingest/pipeline.js";
+import { startSupervisor, type SupervisorParts } from "./ingest/supervisor.js";
 import { log } from "./log.js";
 import { parseUplink } from "./parse/uplink.js";
 import { RawWriter } from "./raw/rawWriter.js";
@@ -104,8 +107,60 @@ async function importFile(): Promise<void> {
   log.info({ path, source, ...tally }, "import done");
 }
 
+/** One-shot backfill from TTN storage, then exit. `--since <ISO>` overrides the stored cursor. */
+async function backfillOnce(): Promise<void> {
+  const ttn = loadTtnConfig();
+  const { db, pool } = createDb(loadDatabaseUrl());
+  const raw = new RawWriter(loadRawDir());
+  try {
+    await runMigrations(db);
+    await runBackfill(
+      {
+        db,
+        pipeline: new Pipeline(db, raw),
+        pageSize: loadPageSize(),
+        fetchPage: (q) => fetchStoredUplinks(ttn, q),
+      },
+      { since: flag("since"), initialWindow: loadBackfillSettings().initialWindow },
+    );
+  } finally {
+    await raw.close();
+    await pool.end();
+  }
+}
+
+/** Long-running service: `listen` = live MQTT only, `serve` = MQTT + periodic backfill. */
+function service(parts: SupervisorParts): () => Promise<void> {
+  return async () => {
+    const { db, pool } = createDb(loadDatabaseUrl());
+    await runMigrations(db);
+    const backfill = loadBackfillSettings();
+    const supervisor = startSupervisor(
+      {
+        db,
+        pool,
+        ttn: loadTtnConfig(),
+        rawDir: loadRawDir(),
+        pageSize: loadPageSize(),
+        backfillIntervalSec: backfill.intervalSec,
+        initialWindow: backfill.initialWindow,
+      },
+      parts,
+    );
+    log.info(parts, "service started; Ctrl+C or SIGTERM to stop");
+    await new Promise<void>((resolve) => {
+      for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => resolve());
+    });
+    log.info("shutting down");
+    await supervisor.stop();
+  };
+}
+
 const verbs: Record<string, () => Promise<void>> = {
   migrate: migrateDb,
+  listen: service({ mqtt: true, backfill: false }),
+  backfill: backfillOnce,
+  serve: service({ mqtt: true, backfill: true }),
   "import-file": importFile,
   "capture-storage": captureStorage,
   "capture-mqtt": captureMqtt,
