@@ -1,0 +1,39 @@
+{
+  "name": "ttn-ingest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TTN uplink ingest: MQTT listener + storage backfill -> raw NDJSON + Postgres",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/cli.ts serve",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate": "tsx src/cli.ts migrate",
+    "listen": "tsx src/cli.ts listen",
+    "backfill": "tsx src/cli.ts backfill",
+    "serve": "tsx src/cli.ts serve",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.5",
+    "mqtt": "^5.16.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "aedes": "^1.2.0",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.19.0",
+    "typescript": "~5.9.0",
+    "vitest": "^5.0.3"
+  }
+}

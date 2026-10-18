@@ -1,0 +1,49 @@
+# Run the ingest service permanently:
+#   cp .env.example .env     (fill in TTN_API_KEY and DATABASE_URL)
+#   mkdir -p data/raw && sudo chown -R 1000:1000 data     (the container runs as user "node", uid 1000)
+#   docker compose up -d --build
+#   docker compose logs -f ingest
+#
+# TTN keeps stored uplinks for only ~24 h, so keep this running and back up ./data/raw:
+# once TTN's window has passed, the raw files and the database are the only copies.
+
+services:
+  ingest:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RAW_DIR: /app/data/raw
+      API_HOST: 0.0.0.0 # inside the container; the published port below stays on localhost
+    ports:
+      # Read API. Bound to the host's localhost only; put a reverse proxy with TLS in front to expose it.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/app/data
+    stop_grace_period: 30s # lets the service drain its queue on SIGTERM
+    # If you use the bundled database below, set DATABASE_URL in .env to
+    # postgresql://ttn:CHANGE_ME@postgres:5432/ttn and uncomment:
+    # depends_on:
+    #   postgres:
+    #     condition: service_healthy
+
+  # Optional: a Postgres on the same host. Start it with `docker compose --profile localdb up -d`.
+  # Skip it if you already have a database server (then only DATABASE_URL matters).
+  postgres:
+    profiles: ["localdb"]
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ttn
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: ttn
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ttn -d ttn"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
