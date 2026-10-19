@@ -1,49 +1,72 @@
-# Run the ingest service permanently:
-#   cp .env.example .env     (fill in TTN_API_KEY and DATABASE_URL)
-#   mkdir -p data/raw && sudo chown -R 1000:1000 data     (the container runs as user "node", uid 1000)
-#   docker compose up -d --build
-#   docker compose logs -f ingest
+# TTN ingest, self-hosted with Dokploy (also runs with plain `docker compose`).
 #
-# TTN keeps stored uplinks for only ~24 h, so keep this running and back up ./data/raw:
+# Dokploy: create a "Compose" service from this repo, compose path ./ingest/docker-compose.yml,
+# and put the variables in its Environment tab. Dokploy writes them to a .env file next to this
+# file, which compose reads for the ${...} substitutions below. Plain docker: cp .env.example .env.
+#
+# Required: TTN_APPLICATION_ID, TTN_API_KEY, and DATABASE_URL (or COMPOSE_PROFILES=localdb).
+# Everything else has a default; see .env.example.
+#
+# TTN keeps stored uplinks for only ~24 h, so keep this running and back up the raw-data volume:
 # once TTN's window has passed, the raw files and the database are the only copies.
 
 services:
   ingest:
     build: .
     restart: unless-stopped
-    env_file: .env
     environment:
-      RAW_DIR: /app/data/raw
-      API_HOST: 0.0.0.0 # inside the container; the published port below stays on localhost
-    ports:
-      # Read API. Bound to the host's localhost only; put a reverse proxy with TLS in front to expose it.
-      - "127.0.0.1:3000:3000"
+      # --- TTN ---
+      TTN_BASE_URL: ${TTN_BASE_URL:-https://eu1.cloud.thethings.network}
+      TTN_MQTT_URL: ${TTN_MQTT_URL:-mqtts://eu1.cloud.thethings.network:8883}
+      TTN_APPLICATION_ID: ${TTN_APPLICATION_ID:?TTN_APPLICATION_ID is required}
+      TTN_TENANT_ID: ${TTN_TENANT_ID:-ttn}
+      TTN_API_KEY: ${TTN_API_KEY:?TTN_API_KEY is required}
+      # --- Postgres --- (defaults to the bundled localdb service below)
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-ttn}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-ttn}}
+      # --- Read API (off unless API_KEY is set) ---
+      API_KEY: ${API_KEY:-}
+      API_HOST: 0.0.0.0 # fixed: must listen on all interfaces inside the container
+      API_PORT: ${API_PORT:-3000}
+      # --- Ingest behaviour ---
+      RAW_DIR: /app/data/raw # fixed: the volume mount below
+      BACKFILL_INTERVAL_SEC: ${BACKFILL_INTERVAL_SEC:-900}
+      BACKFILL_INITIAL_WINDOW: ${BACKFILL_INITIAL_WINDOW:-24h}
+      PAGE_SIZE: ${PAGE_SIZE:-200}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    # Not published on the host (Dokploy's own UI already uses 3000). In Dokploy, add a domain on
+    # service "ingest" with container port API_PORT; Traefik then routes and terminates TLS.
+    # Plain docker: uncomment to reach the API from the host only.
+    expose:
+      - "${API_PORT:-3000}"
+    # ports:
+    #   - "127.0.0.1:${API_PORT:-3000}:${API_PORT:-3000}"
     volumes:
-      - ./data:/app/data
+      # Named volume, not ./data: Dokploy re-clones the repo on each deploy, which would wipe a bind mount.
+      - raw-data:/app/data
     stop_grace_period: 30s # lets the service drain its queue on SIGTERM
-    # If you use the bundled database below, set DATABASE_URL in .env to
-    # postgresql://ttn:CHANGE_ME@postgres:5432/ttn and uncomment:
-    # depends_on:
-    #   postgres:
-    #     condition: service_healthy
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false # ignored when the localdb profile is off
 
-  # Optional: a Postgres on the same host. Start it with `docker compose --profile localdb up -d`.
-  # Skip it if you already have a database server (then only DATABASE_URL matters).
+  # Optional Postgres in the same stack. Enable with COMPOSE_PROFILES=localdb (works as an env var
+  # in Dokploy too) and leave DATABASE_URL unset. Skip it if you already have a database server.
   postgres:
     profiles: ["localdb"]
     image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ttn
-      POSTGRES_PASSWORD: CHANGE_ME
-      POSTGRES_DB: ttn
+      POSTGRES_USER: ${POSTGRES_USER:-ttn}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-} # required when this service runs; URL-safe characters only
+      POSTGRES_DB: ${POSTGRES_DB:-ttn}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ttn -d ttn"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20
 
 volumes:
+  raw-data:
   pgdata:

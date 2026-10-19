@@ -22,7 +22,7 @@ npm run serve            # migrates, then MQTT + periodic backfill (+ API if API
 | `npx tsx src/cli.ts import-file <file> --source mqtt\|storage` | Load a raw file (rebuild the DB) |
 | `npm test` | Tests (need `DATABASE_URL` with `CREATE DATABASE`; each file uses a throwaway DB) |
 
-Settings (env or `.env`, see `.env.example`): `TTN_API_KEY`, `TTN_APPLICATION_ID`, `DATABASE_URL` are required. Optional: `TTN_TENANT_ID` (`ttn`), `TTN_BASE_URL`, `TTN_MQTT_URL` (eu1), `API_KEY` (min 16 chars; API off if unset), `API_HOST`/`API_PORT` (`127.0.0.1`/`3000`), `RAW_DIR` (`./data/raw`), `BACKFILL_INTERVAL_SEC` (900), `BACKFILL_INITIAL_WINDOW` (`24h`, first run only), `PAGE_SIZE` (200).
+Settings (env or `.env`, see `.env.example`): `TTN_API_KEY`, `TTN_APPLICATION_ID`, `DATABASE_URL` are required. Optional: `TTN_TENANT_ID` (`ttn`), `TTN_BASE_URL`, `TTN_MQTT_URL` (eu1), `API_KEY` (min 16 chars; API off if unset), `API_HOST`/`API_PORT` (`127.0.0.1`/`3000`), `RAW_DIR` (`./data/raw`), `BACKFILL_INTERVAL_SEC` (900), `BACKFILL_INITIAL_WINDOW` (`24h`, first run only), `PAGE_SIZE` (200), `LOG_LEVEL` (`info`).
 
 ## How it works
 
@@ -105,12 +105,12 @@ Errors: 400 bad parameters, 401 bad/missing key, 404 unknown id.
 
 ## Docker
 
-```bash
-mkdir -p data/raw && sudo chown -R 1000:1000 data   # container runs as uid 1000
-docker compose up -d --build
-```
+All settings come from env vars (same names as above); `docker-compose.yml` lists each one with its default.
 
-Raw files persist in `./data`; the API is published on `127.0.0.1:3000` only (use a TLS reverse proxy to expose it). Optional bundled Postgres: `--profile localdb`. Not yet built or run.
+- **Dokploy:** new Compose service from this repo, compose path `./ingest/docker-compose.yml`, variables in the Environment tab. To expose the API, add a domain on service `ingest`, port `API_PORT` (3000).
+- **Plain Docker:** `cp .env.example .env`, fill it in, `docker compose up -d --build`. Uncomment `ports:` to reach the API from the host.
+- **Bundled Postgres:** set `COMPOSE_PROFILES=localdb` and `POSTGRES_PASSWORD`, leave `DATABASE_URL` unset.
+- Raw files live in the named volume `raw-data` (survives redeploys); back it up. `API_HOST` and `RAW_DIR` are fixed inside the container.
 
 ## Open items
 
