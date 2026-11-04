@@ -7,6 +7,11 @@
 # Required: TTN_APPLICATION_ID, TTN_API_KEY, and DATABASE_URL (or COMPOSE_PROFILES=localdb).
 # Everything else has a default; see .env.example.
 #
+# Database, in Dokploy: use the database's *internal* connection URL (host = its App Name, port 5432),
+# not the external host:port. Local test against a throwaway Postgres before migrating the deployed one:
+#   docker network create dokploy-network      (once; Dokploy already has it)
+#   COMPOSE_PROFILES=localdb POSTGRES_PASSWORD=<url-safe> TTN_APPLICATION_ID=... TTN_API_KEY=... docker compose up --build
+#
 # TTN keeps stored uplinks for only ~24 h, so keep this running and back up the raw-data volume:
 # once TTN's window has passed, the raw files and the database are the only copies.
 
@@ -44,6 +49,11 @@ services:
       # Named volume, not ./data: Dokploy re-clones the repo on each deploy, which would wipe a bind mount.
       - raw-data:/app/data
     stop_grace_period: 30s # lets the service drain its queue on SIGTERM
+    # dokploy-network is what makes a Dokploy database's internal hostname resolvable (and lets
+    # Traefik reach the API). "default" stays so the optional localdb service below is reachable too.
+    networks:
+      - default
+      - dokploy-network
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,6 +76,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+networks:
+  # Created by Dokploy. Outside Dokploy, create it once: docker network create dokploy-network
+  dokploy-network:
+    external: true
 
 volumes:
   raw-data:

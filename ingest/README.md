@@ -109,7 +109,9 @@ All settings come from env vars (same names as above); `docker-compose.yml` list
 
 - **Dokploy:** new Compose service from this repo, compose path `./ingest/docker-compose.yml`, variables in the Environment tab. To expose the API, add a domain on service `ingest`, port `API_PORT` (3000).
 - **Plain Docker:** `cp .env.example .env`, fill it in, `docker compose up -d --build`. Uncomment `ports:` to reach the API from the host.
-- **Bundled Postgres:** set `COMPOSE_PROFILES=localdb` and `POSTGRES_PASSWORD`, leave `DATABASE_URL` unset.
+- **Database in Dokploy:** set `DATABASE_URL` to the database's *internal* connection URL (host = its App Name, port 5432). The compose file attaches `ingest` to `dokploy-network`, which is what lets that hostname resolve. Internal hostnames do not resolve from a laptop; use the external host:port there. The password must be URL-encoded.
+- **Test against a local Postgres before migrating the deployed one:** `docker network create dokploy-network` (once), then `COMPOSE_PROFILES=localdb POSTGRES_PASSWORD=<url-safe> docker compose up --build` with `DATABASE_URL` unset. Migrations run on start, so this exercises them on a throwaway database first.
+- The service logs `database target` (host, port, database; never the password) on start, waits up to 60 s for the database to answer, and survives the database restarting.
 - Raw files live in the named volume `raw-data` (survives redeploys); back it up. `API_HOST` and `RAW_DIR` are fixed inside the container.
 
 ## Open items

@@ -1,7 +1,7 @@
 // Entry point. Verbs: migrate | listen | backfill | serve | import-file, plus capture-* spike commands.
 import { readFile } from "node:fs/promises";
 import { loadApiSettings, loadBackfillSettings, loadDatabaseUrl, loadPageSize, loadRawDir, loadTtnConfig } from "./config.js";
-import { createDb, runMigrations } from "./db/client.js";
+import { createDb, describeDatabase, runMigrations, waitForDatabase } from "./db/client.js";
 import { insertUplink } from "./db/repo.js";
 import { runBackfill } from "./ingest/backfill.js";
 import { Pipeline } from "./ingest/pipeline.js";
@@ -15,6 +15,20 @@ import { fetchStoredUplinks } from "./ttn/storageClient.js";
 function flag(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+/** Connects to DATABASE_URL, logs where (never the credentials), and waits until it answers. */
+async function openDb() {
+  const url = loadDatabaseUrl();
+  const handle = createDb(url);
+  log.info(describeDatabase(url), "database target");
+  try {
+    await waitForDatabase(handle.pool);
+  } catch (err) {
+    await handle.pool.end().catch(() => undefined);
+    throw err;
+  }
+  return handle;
 }
 
 /** What does this message contain? Prints structure only, never credentials or payload bytes. */
@@ -68,7 +82,7 @@ async function captureMqtt(): Promise<void> {
 }
 
 async function migrateDb(): Promise<void> {
-  const { db, pool } = createDb(loadDatabaseUrl());
+  const { db, pool } = await openDb();
   try {
     await runMigrations(db);
     log.info("migrations applied");
@@ -84,7 +98,7 @@ async function importFile(): Promise<void> {
   if (!path || path.startsWith("--") || (source !== "mqtt" && source !== "storage")) {
     throw new Error("usage: import-file <file.ndjson> --source mqtt|storage");
   }
-  const { db, pool } = createDb(loadDatabaseUrl());
+  const { db, pool } = await openDb();
   const tally = { read: 0, inserted: 0, duplicate: 0, invalid: 0, receptions: 0 };
   try {
     for (const line of (await readFile(path, "utf8")).split("\n")) {
@@ -110,7 +124,7 @@ async function importFile(): Promise<void> {
 /** One-shot backfill from TTN storage, then exit. `--since <ISO>` overrides the stored cursor. */
 async function backfillOnce(): Promise<void> {
   const ttn = loadTtnConfig();
-  const { db, pool } = createDb(loadDatabaseUrl());
+  const { db, pool } = await openDb();
   const raw = new RawWriter(loadRawDir());
   try {
     await runMigrations(db);
@@ -132,7 +146,7 @@ async function backfillOnce(): Promise<void> {
 /** Long-running service: `listen` = live MQTT only, `serve` = MQTT + periodic backfill. */
 function service(parts: SupervisorParts): () => Promise<void> {
   return async () => {
-    const { db, pool } = createDb(loadDatabaseUrl());
+    const { db, pool } = await openDb();
     await runMigrations(db);
     const backfill = loadBackfillSettings();
     const api = loadApiSettings();
