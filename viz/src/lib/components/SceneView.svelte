@@ -1,0 +1,109 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { getPlayer } from '#lib/player.svelte.ts';
+	import type { Basemap } from '#lib/scene/basemap.ts';
+	import { ReplayScene } from '#lib/scene/ReplayScene.ts';
+	import Hud from './Hud.svelte';
+
+	let { basemap, note }: { basemap: Basemap; note?: string } = $props();
+	const player = getPlayer();
+
+	let canvas: HTMLCanvasElement;
+	let stage: HTMLElement;
+	let scene = $state.raw<ReplayScene | null>(null);
+	let glError = $state('');
+
+	export function focusGateway(id: string) {
+		scene?.focusGateway(id);
+	}
+
+	onMount(() => {
+		let s: ReplayScene;
+		try {
+			s = new ReplayScene(canvas, basemap, (lost) => {
+				glError = lost ? 'The graphics context was lost. It will come back automatically, or reload the page.' : '';
+			});
+		} catch (err) {
+			console.error(err);
+			glError = 'Your browser couldn’t start WebGL, so the 3D view is unavailable. The timeline and tables still work.';
+			return;
+		}
+		scene = s;
+		// handle for poking at the scene from the dev tools console
+		if (import.meta.env.DEV) (window as unknown as { __scene: ReplayScene }).__scene = s;
+		const ro = new ResizeObserver(() => s.resize(stage.clientWidth, stage.clientHeight));
+		ro.observe(stage);
+		let failed = false;
+		const off = player.onFrame(() => {
+			if (failed) return;
+			try {
+				s.update(player.t, {
+					colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: player.follow,
+					playing: player.playing, speed: player.speed, reduceMotion: player.reduceMotion
+				});
+				s.render();
+			} catch (err) {
+				failed = true;
+				console.error(err);
+				glError = `The 3D view hit an error: ${(err as Error).message}. Reload the page to try again.`;
+			}
+		});
+		return () => {
+			off();
+			ro.disconnect();
+			s.dispose();
+			scene = null;
+		};
+	});
+
+	// Rebuild static geometry when the data, height exaggeration or theme changes. Keep the
+	// camera unless it is a different replay.
+	let builtFor: unknown = null;
+	$effect(() => {
+		const r = player.replay, exag = player.exag;
+		void player.themeVersion;
+		if (!scene || !r) return;
+		try {
+			scene.build(r, exag, builtFor === r);
+			builtFor = r;
+		} catch (err) {
+			console.error(err);
+			glError = `The 3D view could not be built: ${(err as Error).message}`;
+		}
+	});
+</script>
+
+<section class="stage" bind:this={stage} aria-label="3D flight view">
+	<canvas bind:this={canvas}></canvas>
+	<Hud />
+	<div class="viewctl">
+		<div class="row">
+			<label for="exag">Height ×{player.exag}</label>
+			<input type="range" id="exag" min="1" max="10" step="0.5" bind:value={player.exag} />
+		</div>
+		<div class="row">
+			<label for="trail">Links</label>
+			<select class="mini" id="trail" bind:value={player.trail}>
+				<option value="latest">Latest uplink</option><option value="recent">Last 5 min</option><option value="all">Whole flight so far</option>
+			</select>
+		</div>
+		<div class="row"><label><input type="checkbox" bind:checked={player.follow} /> Follow balloon</label></div>
+		<div class="row"><label><input type="checkbox" bind:checked={player.labels} /> Gateway names</label></div>
+	</div>
+	{#if glError}<div class="gl-err" role="alert">{glError}</div>{/if}
+	{#if note}<div class="note-flag">{note}</div>{/if}
+</section>
+
+<style>
+	.stage { position: relative; grid-column: 1; grid-row: 1; min-height: 320px; background: var(--scene-bg); overflow: hidden; }
+	canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+	.viewctl { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+	.row { display: flex; gap: 6px; align-items: center; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; font-size: 13px; }
+	input[type='range'] { width: 110px; accent-color: var(--accent); }
+	.gl-err { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80%; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; font-size: 14px; text-align: center; }
+	.note-flag { position: absolute; left: 14px; right: 14px; bottom: 12px; width: fit-content; font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 3px 10px; border-radius: 999px; border: 1px dashed var(--line); }
+	@media (max-width: 900px) {
+		.stage { height: 62vh; flex: none; }
+		input[type='range'] { width: 80px; }
+	}
+</style>
