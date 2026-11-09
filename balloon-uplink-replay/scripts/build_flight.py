@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--dev-eui", default="70B3D57ED0079575")
     ap.add_argument("--launch-alt", type=float, default=20)
     ap.add_argument("--landing-alt", type=float, default=10)
+    ap.add_argument("--out", default=str(OUT), help="output path (default: data/flight.json)")
     a = ap.parse_args()
     d = pathlib.Path(a.exports)
     u = pd.read_csv(d / "uplinks.csv"); r = pd.read_csv(d / "receptions.csv")
@@ -90,8 +91,9 @@ def main():
         t = int(have[lo] + (have[hi] - have[lo]) * (n - lo) / (hi - lo))
         if t_launch <= t <= t_land: lost.append([t, 7 + n % 6, n])
 
-    OUT.write_text(json.dumps({"track": tr, "ups": ups, "lost": lost, "gws": gws}, separators=(",", ":")))
-    print(f"{len(ups)} uplinks, {len(lost)} lost, {len(gws)} gateways ({sum(len(x) > 1 for x in gws)} located) -> {OUT}")
+    out = pathlib.Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"track": tr, "ups": ups, "lost": lost, "gws": gws}, separators=(",", ":")))
+    print(f"{len(ups)} uplinks, {len(lost)} lost, {len(gws)} gateways ({sum(len(x) > 1 for x in gws)} located) -> {out}")
 
 if __name__ == "__main__":
     main()
