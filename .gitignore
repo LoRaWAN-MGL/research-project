@@ -5,4 +5,6 @@ dist/
 !.env.example
 ingest/data/
 data/
+# source code, not data output
+!viz/src/lib/data/
 *.log
