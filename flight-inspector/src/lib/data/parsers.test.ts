@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { classify, parseGateways, parseTime, parseTrack, parseUplinks } from './parsers';
 
-const exports = (f: string) => readFileSync(new URL(`../../../../balloon-uplink-replay/exports/${f}`, import.meta.url), 'utf8');
+const exports = (f: string) => readFileSync(new URL(`../../../test/fixtures/${f}`, import.meta.url), 'utf8');
 
 describe('parsers', () => {
 	it('reads Postgres timestamps with a short offset', () => {

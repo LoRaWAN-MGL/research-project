@@ -1,8 +1,8 @@
 # Flight inspector
 
 Interactive 3D replays of LoRaWAN balloon flights: the flight path, which gateways heard each
-uplink, and RSSI, SNR and spreading factor over time. Successor to `../balloon-uplink-replay`
-(single HTML file), rebuilt as a SvelteKit app so new flights and features can be added.
+uplink, and RSSI, SNR and spreading factor over time. Rebuilt from an earlier single-HTML
+prototype (removed in commit 3c80947) as a SvelteKit app so new flights and features can be added.
 
 ## Run
 
@@ -28,7 +28,7 @@ can host it.
 1. Export `uplinks`, `receptions`, `gateways` and `locations` from the database as CSV.
 2. Build the replay file (until the ingest API serves it, see "Roadmap"):
    ```bash
-   python ../balloon-uplink-replay/scripts/build_flight.py --exports path/to/csvs \
+   python scripts/build_flight.py --exports path/to/csvs \
      --dev-eui <DEV_EUI> --out static/flights/<flight-id>.json
    ```
 3. Add an entry to `static/flights/index.json` (`id`, `title`, `date`, `node`, `devEui`, `file`, optional `description` and `note`).
