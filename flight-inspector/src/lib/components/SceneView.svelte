@@ -89,6 +89,10 @@
 		</div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.follow} /> Follow balloon</label></div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.labels} /> Gateway names</label></div>
+		<div class="row legend" aria-label="Ground track colours">
+			<span><i style="background: var(--scene-ascent)"></i>Ascent</span>
+			<span><i style="background: var(--scene-descent)"></i>Descent</span>
+		</div>
 	</div>
 	{#if glError}<div class="gl-err" role="alert">{glError}</div>{/if}
 	{#if note}<div class="note-flag">{note}</div>{/if}
@@ -100,6 +104,9 @@
 	.viewctl { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 	.row { display: flex; gap: 6px; align-items: center; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; font-size: 13px; }
 	input[type='range'] { width: 110px; accent-color: var(--accent); }
+	.legend { gap: 12px; color: var(--muted); }
+	.legend span { display: inline-flex; align-items: center; gap: 6px; }
+	.legend i { width: 16px; height: 3px; border-radius: 2px; }
 	.gl-err { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80%; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; font-size: 14px; text-align: center; }
 	.note-flag { position: absolute; left: 14px; right: 14px; bottom: 12px; width: fit-content; font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 3px 10px; border-radius: 999px; border: 1px dashed var(--line); }
 	@media (max-width: 900px) {

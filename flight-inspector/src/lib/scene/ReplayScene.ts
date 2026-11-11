@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { lowerBound, trackAt, upperBound } from '#lib/data/search.ts';
+import { segmentTrends, type Trend } from '#lib/data/trend.ts';
 import type { Gateway, Replay } from '#lib/data/types.ts';
 import { azimuthalEquidistant, type Projection } from '#lib/geo/projection.ts';
 import { RECENT_MS, type ActiveRx, type Trail } from '#lib/player.svelte.ts';
@@ -41,7 +42,7 @@ interface World {
 	fspan: number;
 	maxSeg: number;
 	done: THREE.Line;
-	shadow: THREE.Line;
+	shadow: THREE.LineSegments;
 	upPts: THREE.Points;
 	balloon: THREE.Mesh;
 	drop: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
@@ -231,15 +232,28 @@ export class ReplayScene {
 		layer(this.basemap.coast, 0.01, col('--scene-coast'));
 
 		// --- flight path: faint full path, solid "flown so far" path, and its ground shadow
-		const pv: number[] = [], sv: number[] = [];
+		const pv: number[] = [];
 		for (const p of replay.track) {
 			const v = this.xyz(p.lat, p.lon, p.alt);
-			pv.push(v.x, v.y, v.z); sv.push(v.x, 0.02, v.z);
+			pv.push(v.x, v.y, v.z);
 		}
 		const pathCol = col('--scene-path');
 		group.add(new THREE.Line(lineGeom(pv), new THREE.LineBasicMaterial({ color: pathCol, transparent: true, opacity: 0.22 })));
 		const done = new THREE.Line(lineGeom(pv), new THREE.LineBasicMaterial({ color: pathCol }));
-		const shadow = new THREE.Line(lineGeom(sv), new THREE.LineBasicMaterial({ color: col('--scene-shadow') }));
+		// The shadow is separate segments (2 vertices each) so the colour switches sharply between
+		// climb, descent and level flight instead of fading across a segment.
+		const trendCol: Record<Trend, THREE.Color> = { up: col('--scene-ascent'), down: col('--scene-descent'), level: col('--scene-shadow') };
+		const sv: number[] = [], sc: number[] = [];
+		segmentTrends(replay.track).forEach((tr, i) => {
+			const c = trendCol[tr];
+			for (const j of [i, i + 1]) {
+				sv.push(pv[j * 3], 0.02, pv[j * 3 + 2]);
+				sc.push(c.r, c.g, c.b);
+			}
+		});
+		const shadowG = lineGeom(sv);
+		shadowG.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+		const shadow = new THREE.LineSegments(shadowG, new THREE.LineBasicMaterial({ vertexColors: true }));
 		group.add(done, shadow);
 
 		// --- uplink markers on the path, coloured by SF
@@ -317,7 +331,7 @@ export class ReplayScene {
 		if (!W || !R) return active;
 		const ti = upperBound(R.track, t);
 		W.done.geometry.setDrawRange(0, Math.max(1, ti));
-		W.shadow.geometry.setDrawRange(0, Math.max(1, ti));
+		W.shadow.geometry.setDrawRange(0, 2 * Math.max(0, ti - 1));
 		const p = trackAt(R.track, t) ?? { lat: R.origin.lat0, lon: R.origin.lon0, alt: 0 };
 		const bp = this.xyz(p.lat, p.lon, p.alt);
 		W.balloon.position.copy(bp);
