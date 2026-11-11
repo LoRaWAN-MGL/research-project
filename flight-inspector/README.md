@@ -1,4 +1,4 @@
-# Balloon uplink replay (viz)
+# Flight inspector
 
 Interactive 3D replays of LoRaWAN balloon flights: the flight path, which gateways heard each
 uplink, and RSSI, SNR and spreading factor over time. Successor to `../balloon-uplink-replay`

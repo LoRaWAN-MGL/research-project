@@ -6,5 +6,5 @@ dist/
 ingest/data/
 data/
 # source code, not data output
-!viz/src/lib/data/
+!flight-inspector/src/lib/data/
 *.log
