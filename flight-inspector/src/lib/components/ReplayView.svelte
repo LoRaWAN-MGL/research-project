@@ -130,7 +130,7 @@
 <div class="app">
 	<header class="top">
 		<div class="brand">
-			<h1><a href={resolve('/')}>Balloon uplink replay</a> <span class="sep">/</span> {isFlight ? meta.title : 'Your files'}</h1>
+			<h1><a href={resolve('/')}>Flight inspector</a> <span class="sep">/</span> {isFlight ? meta.title : 'Your files'}</h1>
 			<p>{source}</p>
 		</div>
 		<div class="loaders">

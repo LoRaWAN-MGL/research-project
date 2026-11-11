@@ -5,10 +5,10 @@
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Balloon uplink replay</title></svelte:head>
+<svelte:head><title>Flight inspector</title></svelte:head>
 
 <main>
-	<h1>Balloon uplink replay</h1>
+	<h1>Flight inspector</h1>
 	<p class="lead">3D replays of LoRaWAN balloon flights: the flight path, which gateways heard each uplink, and RSSI, SNR and spreading factor over time.</p>
 	<ul>
 		{#each data.flights as f (f.id)}
