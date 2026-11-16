@@ -4,5 +4,5 @@ dist/
 .env.*
 !.env.example
 ingest/data/
-data/
 *.log
+../data/
