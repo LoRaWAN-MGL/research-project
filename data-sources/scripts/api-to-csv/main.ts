@@ -6,7 +6,7 @@ import { createObjectCsvWriter as createCsvWriter } from "csv-writer";
 const dataDir = "../../gateway_data/";
 const files = await readdir("../../gateway_data/");
 const csvOutPath = "../../gateway_data/data.csv";
-const output = [];
+let output = new Map();
 const csvWriter = createCsvWriter({
   path: csvOutPath,
   header: [
@@ -16,6 +16,10 @@ const csvWriter = createCsvWriter({
     { id: "longitude", title: "longitude" },
     { id: "altitude", title: "altitude" },
     { id: "country_code", title: "country_code" },
+    { id: "frequency_plan", title: "frequency_plan" },
+    { id: "brand", title: "brand" },
+    { id: "model", title: "model" },
+    { id: "description", title: "description" },
   ],
 });
 
@@ -38,12 +42,16 @@ for (const file of files) {
       latitude: gateway.location.latitude,
       longitude: gateway.location.longitude,
       altitude: gateway.location.altitude,
+      frequency_plan: gateway.attributes?.frequency_plan ?? "",
+      brand: gateway.attributes?.brand ?? "",
+      model: gateway.attributes?.model ?? "",
+      description: gateway.description ?? "",
     };
 
-    output.push(flattenedGateway);
+    output.set(gateway.id, flattenedGateway);
   }
 
   console.log(`${file} parsed. Found ${gatewaysCount} gateways.`);
 }
 
-await csvWriter.writeRecords(output);
+await csvWriter.writeRecords(output.values().toArray());
