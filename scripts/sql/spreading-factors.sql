@@ -10,5 +10,6 @@ LEFT JOIN ttn.receptions ON receptions.uplink_id = uplinks.id
 INNER JOIN ttn.gateways ON receptions.gateway_id = gateways.gateway_id
 WHERE dev_eui = '70B3D57ED0079575'
   AND network_received_at::date = date '2026-10-28'
+  AND receptions.gateway_id != 'packetbroker'
 GROUP BY dev_eui, spreading_factor
-ORDER BY spreading_factor ASC;	
+ORDER BY spreading_factor ASC;
