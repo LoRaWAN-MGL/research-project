@@ -1,11 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Gateway } from "./object/gateway.ts";
+import type { Gateway } from "./objects/gateway.ts";
 import { createObjectCsvWriter as createCsvWriter } from "csv-writer";
 
-const dataDir = "../../gateway_data/";
-const files = await readdir("../../gateway_data/");
-const csvOutPath = "../../gateway_data/data.csv";
+const dataDir = "../../raw-data/gateway_data/";
+const outputDir = "../../refined-data/gateway-data";
+const files = await readdir(dataDir);
+const csvOutPath = join(outputDir, "gateway_data.csv");
 let output = new Map();
 const csvWriter = createCsvWriter({
   path: csvOutPath,
