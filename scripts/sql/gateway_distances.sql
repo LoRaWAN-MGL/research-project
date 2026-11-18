@@ -1,11 +1,8 @@
 SELECT r.gateway_id,
-       ROUND(MAX(
-         2 * 6371 * ASIN(SQRT(
-             POWER(SIN(RADIANS(ga.latitude - l.lattitude) / 2), 2)
-           + COS(RADIANS(l.lattitude)) * COS(RADIANS(ga.latitude))
-           * POWER(SIN(RADIANS(ga.longitude - l.longtitude) / 2), 2)
-         ))
-       )::numeric, 2) AS max_distance_km
+       ROUND((MAX(ST_Distance(
+         ST_SetSRID(ST_MakePoint(l.longtitude, l.lattitude), 4326)::geography,
+         ST_SetSRID(ST_MakePoint(ga.longitude, ga.latitude), 4326)::geography
+       )) / 1000)::numeric, 2) AS max_distance_km
 FROM ttn.receptions r
 JOIN ttn.locations_uplinks lu ON lu.uplink_id = r.uplink_id
 JOIN ttn.locations l          ON l.id = lu.location_id
