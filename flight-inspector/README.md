@@ -17,6 +17,21 @@ npm run build      # static site in build/
 `build/` is plain static files (adapter-static, `index.html` as SPA fallback), so any web server
 can host it.
 
+## Deploy (Docker / Dokploy)
+
+The `Dockerfile` builds the site and serves it with nginx on port 80. `nginx.conf` sends
+`/flights/<id>` and other routes to `index.html`, serves `*.json` data as files, and caches the
+hashed `_app/immutable/` assets.
+
+```bash
+docker build -t flight-inspector .
+docker run --rm -p 8080:80 flight-inspector   # http://localhost:8080
+```
+
+In Dokploy: create an Application from this repository, build type Dockerfile, build path
+`flight-inspector`, and add a domain with container port 80. Use a domain or subdomain of its own:
+asset paths start at `/`, so the site cannot live under a sub-path.
+
 ## Stack
 
 - SvelteKit 3 + Svelte 5 (runes), TypeScript, Vite
