@@ -8,3 +8,4 @@ data/
 # source code, not data output
 !flight-inspector/src/lib/data/
 *.log
+../data/
