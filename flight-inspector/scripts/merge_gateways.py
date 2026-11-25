@@ -3,7 +3,7 @@
 Usage:
   python scripts/merge_gateways.py --flight static/flights/<id>.json --gateways ../gateways.csv [--overwrite]
 
-The CSV needs gateway_id, latitude and longitude columns (altitude_m optional); NULL or empty means
+The CSV needs gateway_id, latitude and longitude columns (altitude or altitude_m, metres, optional; without it existing altitudes are kept); NULL or empty means
 unknown. Gateways in the flight file without a location get one from the CSV. With --overwrite,
 CSV locations also replace ones the file already has. Re-running is safe.
 """
@@ -29,7 +29,8 @@ def main():
         for r in csv.DictReader(f):
             lat, lon = num(r.get("latitude")), num(r.get("longitude"))
             if lat is not None and lon is not None:
-                loc[r["gateway_id"]] = [round(lat, 5), round(lon, 5), round(num(r.get("altitude_m")) or 0)]
+                alt = num(r.get("altitude", r.get("altitude_m")))  # None: not in this CSV
+                loc[r["gateway_id"]] = [round(lat, 5), round(lon, 5), None if alt is None else round(alt)]
 
     p = pathlib.Path(a.flight)
     d = json.loads(p.read_text())
@@ -38,6 +39,8 @@ def main():
         new = loc.get(g[0])
         if not new:
             continue
+        if new[2] is None:  # no altitude in the CSV: keep the one we have, else 0 m
+            new = [new[0], new[1], g[3] if len(g) > 1 else 0]
         if len(g) == 1:
             d["gws"][i] = [g[0], *new]; added += 1
         elif a.overwrite and g[1:] != new:

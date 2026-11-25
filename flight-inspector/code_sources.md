@@ -42,8 +42,10 @@ where the method comes from.
   Earth radius, k = 4/3 for the standard atmosphere). https://www.itu.int/rec/R-REC-P.834
 - ITU-R P.453-14 (2019). *The radio refractive index*, for the reference atmosphere behind k = 4/3.
 - Assumptions to keep in mind:
-  - The receiver height is 0 m. A gateway antenna at height hᵣ adds its own horizon (≈ 4.12 √hᵣ km,
-      e.g. +16 km at 15 m). `radioHorizonKm(h, rxM)` takes that height if needed.
+  - Both k (1 = geometric line of sight, 4/3 = standard atmosphere) and the receiver antenna height can be
+      changed in the Settings pane. The defaults are k = 4/3 and a receiver at 0 m.
+  - With the default receiver height of 0 m, the horizon is a lower bound: a gateway antenna at height hᵣ adds its own horizon (≈ 4.12 √hᵣ km,
+      e.g. +16 km at 15 m).
   - Terrain is ignored (smooth Earth).
   - k = 4/3 is a long-term median. Real refractivity gradients vary (ITU-R P.453), and ducting can extend the range.
   - The horizon is a geometric line-of-sight limit, not a link budget. Whether a gateway actually decodes
@@ -64,8 +66,26 @@ where the method comes from.
 
 ### Gateway locations
 - From the TTN gateway registry and the reception metadata (`scripts/build_flight.py`), plus
-  `../gateways.csv` merged in by `scripts/merge_gateways.py`. The CSV has no altitude column, so those
-  gateways get an altitude of 0 m. That only affects slant distance, by under 0.1 %.
+  `../gateways.csv` merged in by `scripts/merge_gateways.py`, altitudes included. Where the registry
+  already had a gateway, the CSV agrees with it exactly (position and altitude). Gateways with no altitude
+  get 0 m. Altitudes are as entered by the gateway owners: five are negative (−3 to −7 m, around Hamburg/Jork
+  and Rostock) and are used as given.
 
 ### Lost-uplink spreading factor
 - `build_flight.py`: SF = 7 + (f_cnt mod 6), from the node's fixed SF cycle (firmware configuration, not a formula).
+
+## Figures
+
+### Scale bar
+- Code: `#drawScaleBar()` in `src/lib/scene/ReplayScene.ts`. It is only drawn when the camera looks straight
+  down (view direction within ~1.8° of vertical).
+- Ground km per image pixel = 2 · h_camera · tan(fov/2) / image height (pinhole camera over a flat plane). The
+  plane is the azimuthal equidistant map, so the bar is exact along lines through the projection centre.
+  Elsewhere the projection's scale error (< 1 % within 500 km, see above) applies.
+
+### Colours in the Paper theme
+- Ascent `#0072B2` and descent `#D55E00` come from the Okabe–Ito palette, which colour-blind readers can tell apart.
+  Okabe, M. & Ito, K. (2008). *Color Universal Design (CUD): How to make figures and presentations that are
+  friendly to colorblind people*. https://jfly.uni-koeln.de/color/
+- IEEE figure widths (3.5 in single column, 7.16 in double) and the 300 dpi minimum for colour and greyscale images
+  come from the IEEE Author Center graphics guidelines. https://journals.ieeeauthorcenter.ieee.org/

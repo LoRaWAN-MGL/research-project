@@ -4,6 +4,7 @@
 	import type { Basemap } from '#lib/scene/basemap.ts';
 	import { ReplayScene } from '#lib/scene/ReplayScene.ts';
 	import Hud from './Hud.svelte';
+	import SettingsPane from './SettingsPane.svelte';
 
 	let { basemap, note }: { basemap: Basemap; note?: string } = $props();
 	const player = getPlayer();
@@ -14,6 +15,19 @@
 	let glError = $state('');
 	let fullscreen = $state(false);
 	let lost = $state(false);
+	let settingsOpen = $state(false);
+	let step: () => void = () => {};
+
+	/** Save the current view as a print-ready PNG (IEEE column width at the given dpi). */
+	function exportFigure(widthIn: number, heightIn: number, dpi: number) {
+		if (!scene) return;
+		const url = scene.exportPng(Math.round(widthIn * dpi), Math.round(heightIn * dpi), dpi / 96, step);
+		const a = document.createElement('a');
+		const r = player.replay, tt = r ? Math.round((player.t - r.t0) / 60_000) : 0;
+		a.href = url;
+		a.download = `flight-T+${tt}min-${widthIn}in-${dpi}dpi.png`;
+		a.click();
+	}
 
 	export function focusGateway(id: string) {
 		scene?.focusGateway(id);
@@ -45,14 +59,15 @@
 		const ro = new ResizeObserver(() => s.resize(stage.clientWidth, stage.clientHeight));
 		ro.observe(stage);
 		let failed = false;
+		step = () => s.update(player.t, {
+			colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: player.follow,
+			cities: player.cities, horizon: player.horizon,
+			playing: player.playing, speed: player.speed, reduceMotion: player.reduceMotion, s: player.settings
+		});
 		const off = player.onFrame(() => {
 			if (failed) return;
 			try {
-				s.update(player.t, {
-					colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: player.follow,
-					cities: player.cities, horizon: player.horizon,
-					playing: player.playing, speed: player.speed, reduceMotion: player.reduceMotion
-				});
+				step();
 				s.render();
 				const out = s.outOfView;
 				if (out !== lost) lost = out;
@@ -96,6 +111,7 @@
 		<div class="row btns">
 			<button class="btn" type="button" onclick={toggleFullscreen} title="Full screen (F)">{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
 			<button class="btn" type="button" onclick={() => (player.overlays = false)} title="Hide overlays for a screenshot (H)">Hide UI</button>
+			<button class="btn" type="button" onclick={() => (settingsOpen = true)}>Settings</button>
 		</div>
 		<div class="row">
 			<label for="exag">Height ×{player.exag}</label>
@@ -104,7 +120,7 @@
 		<div class="row">
 			<label for="trail">Links</label>
 			<select class="mini" id="trail" bind:value={player.trail}>
-				<option value="latest">Latest uplink</option><option value="recent">Last 5 min</option><option value="all">Whole flight so far</option>
+				<option value="latest">Latest uplink</option><option value="recent">Last {player.settings.recentMin} min</option><option value="all">Whole flight so far</option>
 			</select>
 		</div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.follow} /> Follow balloon</label></div>
@@ -116,6 +132,7 @@
 			<span><i style="background: var(--scene-descent)"></i>Descent</span>
 		</div>
 	</div>
+	{#if settingsOpen}<SettingsPane onClose={() => (settingsOpen = false)} onTopDown={() => scene?.topDown()} onExport={exportFigure} />{/if}
 	{#if lost}<button class="btn primary recenter" type="button" onclick={recenter} title="Back to the flight (C)">Re-centre on flight</button>{/if}
 	{#if note}<div class="note-flag">{note}</div>{/if}
 	{:else}

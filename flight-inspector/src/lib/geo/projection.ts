@@ -48,16 +48,18 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 	return 2 * EARTH_R_KM * Math.asin(Math.sqrt(x));
 }
 
-/** Effective Earth radius for radio propagation in a standard atmosphere (k = 4/3). */
-export const RADIO_EARTH_R_KM = (EARTH_R_KM * 4) / 3;
+/** Effective Earth radius factor for a standard atmosphere (ITU-R P.834). */
+export const STANDARD_K = 4 / 3;
 
 /**
  * Radio horizon in km of an antenna at `hM` metres: the ground distance to where its line of sight
- * grazes the surface of the 4/3 effective Earth, d = kR·acos(kR / (kR + h)). With a receiver
- * antenna at `rxM` metres its own horizon distance is added. (≈ 4.12 (√h + √rx) km for h ≪ R.)
+ * grazes the surface of an Earth of effective radius kR, d = kR·acos(kR / (kR + h)). With a receiver
+ * antenna at `rxM` metres its own horizon distance is added. k = 1 is the purely geometric horizon;
+ * k = 4/3 (default) is the standard atmosphere. (≈ 4.12 (√h + √rx) km for k = 4/3 and h ≪ R.)
  */
-export function radioHorizonKm(hM: number, rxM = 0): number {
-	const d = (h: number) => RADIO_EARTH_R_KM * Math.acos(RADIO_EARTH_R_KM / (RADIO_EARTH_R_KM + Math.max(0, h) / 1000));
+export function radioHorizonKm(hM: number, rxM = 0, k = STANDARD_K): number {
+	const kR = EARTH_R_KM * k;
+	const d = (h: number) => kR * Math.acos(kR / (kR + Math.max(0, h) / 1000));
 	return d(hM) + d(rxM);
 }
 

@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { decodeFlight, finalize } from '#lib/data/finalize.ts';
 	import type { FlightFile, FlightMeta } from '#lib/data/types.ts';
-	import { Player, setPlayer } from '#lib/player.svelte.ts';
+	import { Player, saveSettings, setPlayer } from '#lib/player.svelte.ts';
 	import type { Basemap } from '#lib/scene/basemap.ts';
 	import Panel from './Panel.svelte';
 	import SceneView from './SceneView.svelte';
@@ -26,6 +27,15 @@
 			mq.removeEventListener('change', onTheme);
 		};
 	});
+
+	// Theme and settings: apply the chosen theme, rebuild canvases with its colours, remember the settings.
+	$effect(() => {
+		const th = player.settings.theme, root = document.documentElement;
+		if (th === 'system') delete root.dataset.theme;
+		else root.dataset.theme = th;
+		untrack(() => player.themeVersion++);
+	});
+	$effect(() => saveSettings(player.settings));
 
 	function onKey(e: KeyboardEvent) {
 		if ((e.target as HTMLElement).closest('input,select,textarea,dialog')) return;
