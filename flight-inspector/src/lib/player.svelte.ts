@@ -22,6 +22,13 @@ export interface Settings {
 	labelScale: number;
 	/** Multiplier for gateway masts, the balloon and pulses (they keep a fixed size on screen). */
 	iconScale: number;
+	/** Flight line (path at altitude) and ground track (its shadow on the map): shown, width in CSS px. */
+	showFlightLine: boolean;
+	pathWidth: number;
+	showGroundTrack: boolean;
+	trackWidth: number;
+	/** Width of links to a soloed gateway, CSS px. */
+	linkWidth: number;
 	/** Receiver (gateway) antenna height for the radio horizon, metres. */
 	rxHeightM: number;
 	/** Effective Earth radius factor: 1 geometric, 4/3 standard atmosphere. */
@@ -37,20 +44,28 @@ export interface Settings {
 	showBorders: boolean;
 	showLakes: boolean;
 	showGrid: boolean;
+	/** Labels on the horizon and reach circles. */
+	annotate: boolean;
+	/** Where each circle label sits, as a bearing from the circle's centre in degrees (dragged by the user). */
+	annoBearing: Record<AnnotationId, number>;
 }
 
+export type AnnotationId = 'horizon' | 'max' | 'reach';
+
 export const DEFAULT_SETTINGS: Settings = {
-	theme: 'system', cityMinPop: 50_000, cityZoom: true, labelScale: 1, iconScale: 1,
+	theme: 'system', cityMinPop: 50_000, cityZoom: true, labelScale: 1, iconScale: 1, showFlightLine: true, pathWidth: 2, showGroundTrack: true, trackWidth: 2, linkWidth: 2.5,
 	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonMax: true, gateways: 'all', recentMin: 5,
-	showCoast: true, showBorders: true, showLakes: true, showGrid: true
+	showCoast: true, showBorders: true, showLakes: true, showGrid: true,
+	annotate: true, annoBearing: { horizon: 45, max: 135, reach: 300 }
 };
 const SETTINGS_KEY = 'flight-inspector:settings';
 
 function loadSettings(): Settings {
 	try {
-		return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+		const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+		return { ...DEFAULT_SETTINGS, ...saved, annoBearing: { ...DEFAULT_SETTINGS.annoBearing, ...saved.annoBearing } };
 	} catch {
-		return { ...DEFAULT_SETTINGS };
+		return { ...DEFAULT_SETTINGS, annoBearing: { ...DEFAULT_SETTINGS.annoBearing } };
 	}
 }
 export function saveSettings(s: Settings) {
@@ -77,6 +92,12 @@ export class Player {
 	follow = $state(false);
 	labels = $state(true);
 	settings = $state<Settings>(loadSettings());
+	/** Show only this gateway (and its links), or all when null. */
+	solo = $state<string | null>(null);
+	/** Flat 2D map: camera straight down, north up, altitude flattened. */
+	flat = $state(false);
+	/** The flight data panel (HUD) in the 3D view. */
+	hud = $state(true);
 	cities = $state(true);
 	horizon = $state(true);
 	/** HUD and view controls; hide them for clean screenshots. */

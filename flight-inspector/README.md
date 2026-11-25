@@ -82,26 +82,44 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
 - **Radio horizon** draws the line-of-sight horizon under the balloon (by default 4/3 Earth radius, receiver
   at ground level; both adjustable in Settings). It grows on the way up and shrinks on the way down, tinted by ascent and descent. The dashed ring is
   the widest horizon so far.
-- **City names**: places of 1 M+ are always shown, 250 k+ from mid zoom, and 50 k+ close in.
+- **City names**: places of 1 M+ are always shown, 250 k+ from mid zoom, and 50 k+ close in. Labels are
+  placed largest city first and skipped where they would overlap one already placed.
+- **Flight line** (the path at altitude, solid) and **ground track** (its shadow on the map, dashed in ascent and
+  descent colours) can each be shown or hidden and have their own width (Settings → Flight line and ground
+  track, or the toggles under the legend). Seen straight down they overlap, so hide one to show the other.
+  Exports scale the widths with the dpi.
+- **Fit all gateways** (Settings → Figure export) looks straight down and frames every gateway currently shown
+  (solo and the gateway filter apply) plus the track with 4 % padding. With aspect "Fit gateways (tight)" the
+  image height follows their spread (capped at 9 in, the IEEE text block), so the crop is tight on all sides.
+- **Show farthest reception** (Settings → Figure export) jumps to the reception with the greatest ground
+  distance in the flight, solos its gateway with only that link drawn, and frames it. A soloed gateway's link is
+  drawn thick ("Solo link width") and labelled with its ground distance at its midpoint.
 - **Settings** (top-right button) holds the finer controls, remembered per browser:
   - theme (System / Light / Dark / Paper) and minimum city population (10 k–5 M)
   - label and icon size (gateway masts, the balloon and pulses keep a fixed on-screen size at any zoom)
   - radio-horizon receiver height, refraction factor k (1 or 4/3), fill opacity and the widest-so-far ring
   - which gateways to show, the "recent" links window, and the coastline, border, lake and grid layers
+- **2D map** (button next to 3D): the camera looks straight down with north up and cannot tilt; altitudes
+  are flattened onto the map, so the whole image has one ground scale.
+- **Flight data** toggles the HUD panel, also in full screen.
+- **Solo** next to a gateway in the list shows only that gateway and its links ("Show all" undoes it).
+- **Circle labels** name the radio horizon, the widest horizon and the furthest-gateway ring. Drag a label
+  to slide it along its circle; a label whose spot is off screen waits at the screen edge so you can drag it
+  in. Exports leave out labels that are not on their circle in the image.
 - **Figures for papers**: choose the Paper theme, optionally "Top-down view", then "Export PNG" at IEEE column
   width (3.5 in single, 7.16 in double) and 300 or 600 dpi. Labels are drawn as real text at full resolution,
   13 px on screen comes out as ≈ 10 pt in print, and pulses are left out. In top-down view the export adds a
-  scale bar and north arrow (the only view with one ground scale across the image). WebGL lines stay 1 device
-  pixel wide, so map lines are hairlines at print resolution.
+  scale bar and north arrow (the only view with one ground scale across the image). Map lines (coast,
+  borders, links) stay 1 device pixel wide, so they are hairlines at print resolution; the flight line is not.
 - Space plays or pauses, ← and → step between uplinks.
 
 Formulas and data sources are referenced in [code_sources.md](code_sources.md).
 
 ## Basemap
 
-`static/basemap/north-europe.json` holds coastlines, national borders, large lakes and population
-centres (≥ 50 000) from Natural Earth 10m, clipped to 5°W–30°E, 44–66°N and simplified to about
-390 KB. The box covers the radio horizon of a balloon at ~35 km around Denmark, and the whole box is drawn
+`static/basemap/north-europe.json` holds filled land and lakes, coastlines, national borders and population
+centres (≥ 10 000) from Natural Earth 10m, clipped to 5°W–30°E, 44–66°N and simplified to about
+620 KB (about 250 KB gzipped). The box covers the radio horizon of a balloon at ~35 km around Denmark, and the whole box is drawn
 regardless of where the flight is. To rebuild it, or widen the box, edit `BBOX` in the
 script and run:
 

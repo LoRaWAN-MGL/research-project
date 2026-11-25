@@ -57,6 +57,11 @@ where the method comes from.
 - Built by `scripts/build-basemap.mjs` (`npm run basemap`) from Natural Earth 1:10m, public domain:
   `ne_10m_coastline`, `ne_10m_admin_0_boundary_lines_land`, `ne_10m_lakes`, `ne_10m_populated_places_simple`.
   https://www.naturalearthdata.com/ (GeoJSON from https://github.com/nvkelso/natural-earth-vector)
+- Land and lakes are drawn as filled areas from `ne_10m_land` and `ne_10m_lakes`. The polygons are clipped
+  to the map box with Sutherland–Hodgman (Sutherland, I. E. & Hodgman, G. W. (1974), "Reentrant polygon
+  clipping", *Communications of the ACM* 17(1), 32–42). They are triangulated in the browser with three.js
+  `ShapeUtils` (earcut). The edge of the filled land is the simplified coastline, so it can sit a few hundred
+  metres off the separately simplified coastline and border lines.
 - Lines are simplified with Ramer–Douglas–Peucker at 0.004° (~300–450 m), so they are for orientation and
   not for measuring. Ramer, U. (1972), *Computer Graphics and Image Processing* 1(3), 244–256;
   Douglas, D. & Peucker, T. (1973), *Cartographica* 10(2), 112–122.

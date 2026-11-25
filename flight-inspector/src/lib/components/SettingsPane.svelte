@@ -2,10 +2,14 @@
 	import { STANDARD_K } from '#lib/geo/projection.ts';
 	import { DEFAULT_SETTINGS, getPlayer } from '#lib/player.svelte.ts';
 
-	let { onClose, onTopDown, onExport }: {
+	let { onClose, onTopDown, onFitGateways, onFarthest, onExport }: {
 		onClose: () => void;
 		onTopDown: () => void;
+		/** Frames all gateways; without an aspect it uses theirs and returns it (width / height). */
+		onFitGateways: (aspect?: number) => number;
 		onExport: (widthIn: number, heightIn: number, dpi: number) => void;
+		/** Jump to the farthest reception of the flight and show only it; returns a description. */
+		onFarthest: () => string;
 	} = $props();
 	const player = getPlayer();
 	const s = player.settings;
@@ -17,12 +21,32 @@
 
 	// IEEE column widths: 3.5 in (single), 7.16 in (double). Height follows the chosen aspect.
 	let width = $state(3.5);
+	/** Height / width of the image; 0 = take it from the gateways' spread (set by "Fit all gateways"). */
 	let aspect = $state(0.75);
+	let fitAspect = $state(0.75);
 	let dpi = $state(300);
-	const px = $derived(`${Math.round(width * dpi)} × ${Math.round(width * aspect * dpi)} px`);
+	const hw = $derived(aspect || fitAspect);
+	const px = $derived(`${Math.round(width * dpi)} × ${Math.round(width * hw * dpi)} px`);
+	/** Tallest figure that fits an IEEE page's text block. */
+	const MAX_HEIGHT_IN = 9;
+	function fit() {
+		if (aspect) return onFitGateways(1 / aspect);
+		fitAspect = 1 / onFitGateways();
+		if (width * fitAspect > MAX_HEIGHT_IN) {
+			fitAspect = MAX_HEIGHT_IN / width; // too tall for the page: cap the height and fit to that
+			onFitGateways(1 / fitAspect);
+		}
+	}
+
+	let farthest = $state('');
+	function showFarthest() {
+		farthest = onFarthest();
+		// the solo takes effect on the next frame; fit after it so only that gateway is framed
+		requestAnimationFrame(() => requestAnimationFrame(fit));
+	}
 
 	function reset() {
-		Object.assign(s, DEFAULT_SETTINGS);
+		Object.assign(s, DEFAULT_SETTINGS, { annoBearing: { ...DEFAULT_SETTINGS.annoBearing } });
 		popIdx = POPS.indexOf(DEFAULT_SETTINGS.cityMinPop);
 	}
 </script>
@@ -56,6 +80,7 @@
 			<select class="mini" bind:value={aspect}>
 				<option value={0.75}>4 : 3</option><option value={0.5625}>16 : 9</option>
 				<option value={1}>1 : 1</option><option value={0.5}>2 : 1</option>
+				<option value={0}>Fit gateways (tight)</option>
 			</select>
 		</label>
 		<label class="row">Resolution
@@ -63,9 +88,12 @@
 		</label>
 		<div class="row btns">
 			<button class="btn" type="button" onclick={onTopDown}>Top-down view</button>
-			<button class="btn primary" type="button" onclick={() => onExport(width, width * aspect, dpi)}>Export PNG</button>
+			<button class="btn" type="button" onclick={fit} title="Frame every gateway shown, for this export size">Fit all gateways</button>
+			<button class="btn" type="button" onclick={showFarthest} title="Jump to the farthest reception of the flight and show only that link">Show farthest reception</button>
+			<button class="btn primary" type="button" onclick={() => { if (!aspect) fit(); onExport(width, width * hw, dpi); }}>Export PNG</button>
 		</div>
-		<p class="note">{px}. Labels and icons keep their screen size in print (13 px ≈ 10 pt). A scale bar and north arrow are added in top-down view, the only view where one scale holds across the image.</p>
+		{#if farthest}<p class="note"><b>{farthest}</b></p>{/if}
+		<p class="note">{px}. “Fit all gateways” frames every gateway currently shown (with solo or the gateway filter applied) and the track, straight down, with 4 % padding. With aspect “Fit gateways” the image height follows their spread, so the crop is tight on all sides (height capped at 9 in, the IEEE text block). Labels and icons keep their screen size in print (13 px ≈ 10 pt). A scale bar and north arrow are added in top-down view, the only view where one scale holds across the image.</p>
 	</section>
 
 	<section>
@@ -82,6 +110,20 @@
 			<input type="range" min="0.6" max="2.5" step="0.05" bind:value={s.labelScale} /></label>
 		<label class="row">Icons <b>×{s.iconScale.toFixed(2)}</b>
 			<input type="range" min="0.4" max="3" step="0.05" bind:value={s.iconScale} /></label>
+
+	</section>
+
+	<section>
+		<h3>Flight line and ground track</h3>
+		<label class="row"><input type="checkbox" bind:checked={s.showFlightLine} /> Flight line (at altitude, solid)</label>
+		<label class="row">Width <b>{s.pathWidth} px</b>
+			<input type="range" min="1" max="10" step="0.5" bind:value={s.pathWidth} /></label>
+		<label class="row"><input type="checkbox" bind:checked={s.showGroundTrack} /> Ground track (on the map, dashed)</label>
+		<label class="row">Width <b>{s.trackWidth} px</b>
+			<input type="range" min="1" max="10" step="0.5" bind:value={s.trackWidth} /></label>
+		<label class="row">Solo link width <b>{s.linkWidth} px</b>
+			<input type="range" min="1" max="10" step="0.5" bind:value={s.linkWidth} /></label>
+		<p class="note">Seen from straight above (2D, top-down) the two lie on top of each other; hide one to show only the other.</p>
 	</section>
 
 	<section>
@@ -97,6 +139,7 @@
 		<label class="row">Fill opacity <b>{Math.round(s.horizonOpacity * 100)} %</b>
 			<input type="range" min="0" max="0.5" step="0.01" bind:value={s.horizonOpacity} /></label>
 		<label class="row"><input type="checkbox" bind:checked={s.horizonMax} /> Widest horizon so far (dashed)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.annotate} /> Label the circles (drag a label to move it)</label>
 	</section>
 
 	<section>
