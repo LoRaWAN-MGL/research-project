@@ -3,7 +3,8 @@
 //
 // Usage: node scripts/build-basemap.mjs
 // Writes static/basemap/north-europe.json:
-//   { bbox: [lon0, lat0, lon1, lat1], coast: [[lon, lat, lon, lat, ...], ...], borders: [...], lakes: [...] }
+//   { bbox: [lon0, lat0, lon1, lat1], coast: [[lon, lat, lon, lat, ...], ...], borders: [...], lakes: [...],
+//     cities: [[name, lon, lat, population], ...] }
 // Change BBOX if a flight (or the gateways it reaches) goes outside it.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -15,10 +16,12 @@ const LAYERS = {
 	borders: 'ne_10m_admin_0_boundary_lines_land.geojson',
 	lakes: 'ne_10m_lakes.geojson'
 };
-// Netherlands to Poland, Alps to southern Norway/Sweden.
-const BBOX = [2, 46, 24, 61]; // lon0, lat0, lon1, lat1
+// Covers the radio horizon of a balloon at ~35 km (~770 km) around Denmark: Brittany to the
+// Baltics, the Alps to central Norway/Sweden.
+const BBOX = [-5, 44, 30, 66]; // lon0, lat0, lon1, lat1
 const EPS = 0.004; // simplification tolerance in degrees (~300-450 m)
 const MIN_LAKE_POINTS = 12; // drop tiny lakes after simplification
+const MIN_CITY_POP = 50_000; // smallest town that gets a label
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../static/basemap/north-europe.json');
 
 const inBox = ([lon, lat]) => lon >= BBOX[0] && lon <= BBOX[2] && lat >= BBOX[1] && lat <= BBOX[3];
@@ -84,6 +87,15 @@ for (const [key, file] of Object.entries(LAYERS)) {
 	result[key] = clip(gj.features, key === 'lakes' ? MIN_LAKE_POINTS : 2);
 	console.log(`${key}: ${result[key].length} polylines, ${result[key].reduce((n, l) => n + l.length / 2, 0)} points`);
 }
+// Population centres for map labels: [name, lon, lat, population], largest first.
+const places = await fetch(BASE + 'ne_10m_populated_places_simple.geojson');
+if (!places.ok) throw new Error(`places: HTTP ${places.status}`);
+result.cities = (await places.json()).features
+	.map((f) => [f.properties.name, +f.geometry.coordinates[0].toFixed(3), +f.geometry.coordinates[1].toFixed(3), Math.round(f.properties.pop_max)])
+	.filter(([, lon, lat, pop]) => pop >= MIN_CITY_POP && inBox([lon, lat]))
+	.sort((a, b) => b[3] - a[3]);
+console.log(`cities: ${result.cities.length} with population >= ${MIN_CITY_POP}`);
+
 await mkdir(dirname(OUT), { recursive: true });
 const json = JSON.stringify(result);
 await writeFile(OUT, json);

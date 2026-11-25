@@ -28,6 +28,19 @@ docker build -t flight-inspector .
 docker run --rm -p 8080:80 flight-inspector   # http://localhost:8080
 ```
 
+### Updating flight data without redeploying
+
+Flight files are fetched at runtime and served with `Cache-Control: no-cache`, so you can replace them on the
+server without rebuilding. Mount a folder over the bundled `flights/` directory:
+
+```bash
+docker run --rm -p 8080:80 -v "$PWD/static/flights:/usr/share/nginx/html/flights:ro" flight-inspector
+```
+
+The folder must contain `index.json` and the flight files it lists. Rebuild or edit a flight file in that
+folder (see "Adding a flight" and "Gateway locations") and reload the page. In Dokploy, add the same
+folder as a volume mount on `/usr/share/nginx/html/flights`.
+
 In Dokploy: create an Application from this repository, build type Dockerfile, build path
 `flight-inspector`, and add a domain with container port 80. Use a domain or subdomain of its own:
 asset paths start at `/`, so the site cannot live under a sub-path.
@@ -48,15 +61,38 @@ asset paths start at `/`, so the site cannot live under a sub-path.
    ```
 3. Add an entry to `static/flights/index.json` (`id`, `title`, `date`, `node`, `devEui`, `file`, optional `description` and `note`).
 
-The page can also load files at runtime by drag and drop or the header buttons: a track (KML,
-AeroAPI JSON, or CSV such as `locations.csv`), TTN or ChirpStack uplink JSON, a reception CSV,
-or a gateway list (CSV or JSON, including the ingest API's `/api/gateways`).
+## Gateway locations
+
+Gateways missing from the TTN registry can be placed from a CSV (`gateway_id`, `latitude`, `longitude`,
+optional `altitude_m`; `NULL` means unknown):
+
+```bash
+python scripts/merge_gateways.py --flight static/flights/<id>.json --gateways ../gateways.csv [--overwrite]
+```
+
+Re-running it is safe. `--overwrite` also replaces locations the file already has. The Odense flight has
+`../gateways.csv` merged in: 395 of 478 gateways are located.
+
+## Using the view
+
+- Left-drag pans across the map, right-drag (or ctrl/shift + left-drag) rotates, the scroll wheel zooms.
+- **Re-centre on flight** (or `C`) appears when the balloon is off screen and flies back to the flight.
+- **Full screen** (`F`) and **Hide UI** (`H`) give a clean view for screenshots. Click the top-right
+  corner or press `H` to get the controls back.
+- **Radio horizon** draws the line-of-sight horizon under the balloon (4/3 Earth radius, receiver at ground
+  level). It grows on the way up and shrinks on the way down, tinted by ascent and descent. The dashed ring is
+  the widest horizon so far.
+- **City names**: places of 1 M+ are always shown, 250 k+ from mid zoom, and 50 k+ close in.
+- Space plays or pauses, ← and → step between uplinks.
+
+Formulas and data sources are referenced in [code_sources.md](code_sources.md).
 
 ## Basemap
 
-`static/basemap/north-europe.json` holds coastlines, national borders and large lakes from
-Natural Earth 10m, clipped to 2–24°E, 46–61°N (Netherlands to Poland, the Alps to southern
-Norway) and simplified to about 160 KB. To rebuild it, or widen the box, edit `BBOX` in the
+`static/basemap/north-europe.json` holds coastlines, national borders, large lakes and population
+centres (≥ 50 000) from Natural Earth 10m, clipped to 5°W–30°E, 44–66°N and simplified to about
+390 KB. The box covers the radio horizon of a balloon at ~35 km around Denmark, and the whole box is drawn
+regardless of where the flight is. To rebuild it, or widen the box, edit `BBOX` in the
 script and run:
 
 ```bash
@@ -68,15 +104,14 @@ npm run basemap
 ```
 src/lib/data/types.ts          Flight file format and the derived Replay model
 src/lib/data/finalize.ts       decodeFlight() + finalize(): dedupe, positions, distances, gateway history
-src/lib/data/parsers.ts        Runtime file parsers (track / uplinks / gateways) and classify()
 src/lib/data/catalog.ts        Where flights come from (static files now, ingest API later)
 src/lib/data/search.ts         Binary search and track interpolation
-src/lib/geo/projection.ts      Azimuthal equidistant projection centred on the flight
+src/lib/geo/projection.ts      Azimuthal equidistant projection, haversine, geodesic destination, radio horizon
 src/lib/player.svelte.ts       Playback state (time, speed, view options) and the animation loop
 src/lib/scene/ReplayScene.ts   three.js view: buildWorld() once per data/theme change, update(t) per frame
 src/lib/timeline/timelineDraw.ts  Timeline canvas: cached altitude profile and SF lanes, plus cursor
 src/lib/style.ts               SF colours, colour ramps, number formatting
-src/lib/components/            ReplayView (page shell, file loading), SceneView, Hud, Timeline, Panel, HelpDialog
+src/lib/components/            ReplayView (page shell, keys), SceneView, Hud, Timeline, Panel
 src/routes/                    / (flight list) and /flights/[id] (replay)
 ```
 
@@ -97,4 +132,4 @@ available as `window.__scene` for debugging.
 - **Phase 2:** add the `locations` / `locations_uplinks` tables to the ingest Drizzle schema (they exist in the
   live DB), a `flights` table, `GET /api/flights/:id/replay` (port of `build_flight.py`) and track upload.
   `catalog.ts` then points at the API.
-- **Phase 3:** flight picker and upload in the UI, standalone single-file HTML export.
+- **Phase 3:** standalone single-file HTML export.

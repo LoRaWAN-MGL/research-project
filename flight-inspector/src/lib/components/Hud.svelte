@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { trackAt } from '#lib/data/search.ts';
+	import { radioHorizonKm } from '#lib/geo/projection.ts';
 	import { getPlayer } from '#lib/player.svelte.ts';
 	import { fmtAlt, fmtDb, fmtKm, fmtT, SF_COL } from '#lib/style.ts';
 
@@ -15,6 +16,7 @@
 	<div class="utc">{new Date(player.t).toISOString().slice(0, 19).replace('T', ' ')} UTC</div>
 	<dl>
 		<dt>Altitude</dt><dd>{pos ? fmtAlt(pos.alt) : 'n/a'}</dd>
+		<dt>Radio horizon</dt><dd>{pos ? fmtKm(radioHorizonKm(pos.alt)) : 'n/a'}</dd>
 		<dt>Last uplink</dt>
 		<dd>
 			{#if u}<span class="sfchip" style:background={SF_COL[u.sf ?? 0] ?? '#999'}>SF{u.sf ?? '?'}</span>

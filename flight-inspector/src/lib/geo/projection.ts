@@ -47,3 +47,24 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 		Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin(((lon2 - lon1) * RAD) / 2) ** 2;
 	return 2 * EARTH_R_KM * Math.asin(Math.sqrt(x));
 }
+
+/** Effective Earth radius for radio propagation in a standard atmosphere (k = 4/3). */
+export const RADIO_EARTH_R_KM = (EARTH_R_KM * 4) / 3;
+
+/**
+ * Radio horizon in km of an antenna at `hM` metres: the ground distance to where its line of sight
+ * grazes the surface of the 4/3 effective Earth, d = kR·acos(kR / (kR + h)). With a receiver
+ * antenna at `rxM` metres its own horizon distance is added. (≈ 4.12 (√h + √rx) km for h ≪ R.)
+ */
+export function radioHorizonKm(hM: number, rxM = 0): number {
+	const d = (h: number) => RADIO_EARTH_R_KM * Math.acos(RADIO_EARTH_R_KM / (RADIO_EARTH_R_KM + Math.max(0, h) / 1000));
+	return d(hM) + d(rxM);
+}
+
+/** Point at great-circle distance `dKm` from (lat, lon) along initial bearing `brg` (radians). */
+export function destination(lat: number, lon: number, brg: number, dKm: number): [lat: number, lon: number] {
+	const p1 = lat * RAD, l1 = lon * RAD, a = dKm / EARTH_R_KM;
+	const p2 = Math.asin(Math.sin(p1) * Math.cos(a) + Math.cos(p1) * Math.sin(a) * Math.cos(brg));
+	const l2 = l1 + Math.atan2(Math.sin(brg) * Math.sin(a) * Math.cos(p1), Math.cos(a) - Math.sin(p1) * Math.sin(p2));
+	return [p2 / RAD, l2 / RAD];
+}

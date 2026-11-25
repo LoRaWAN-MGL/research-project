@@ -12,7 +12,7 @@ describe('28 Oct 2026 Odense flight', () => {
 		expect(r.ups).toHaveLength(91);
 		expect(r.lost).toHaveLength(1);
 		expect(r.gatewayCount).toBe(478);
-		expect(r.gws.size).toBe(111);
+		expect(r.gws.size).toBe(395); // after merging ../gateways.csv (scripts/merge_gateways.py)
 		expect(r.unknownGws.length + [...r.gws.values()].filter((g) => g.total).length).toBe(478);
 	});
 

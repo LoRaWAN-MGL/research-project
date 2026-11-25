@@ -97,7 +97,7 @@
 		{#if r?.unknownGws.length}
 			<li class="idle unknown">
 				<span class="nm">{r.unknownGws.length} without location</span>
-				<span class="sub">{r.unknownGws.slice(0, 6).join(', ')}{r.unknownGws.length > 6 ? ', …' : ''}. Load a gateway file to place them.</span>
+				<span class="sub">{r.unknownGws.slice(0, 6).join(', ')}{r.unknownGws.length > 6 ? ', …' : ''}. Add them to the gateway CSV and run scripts/merge_gateways.py to place them.</span>
 			</li>
 		{/if}
 	</ul>

@@ -4,6 +4,8 @@ export interface Basemap {
 	coast: number[][];
 	borders: number[][];
 	lakes: number[][];
+	/** [name, lon, lat, population], largest first. */
+	cities?: [string, number, number, number][];
 }
 
 export const EMPTY_BASEMAP: Basemap = { bbox: [0, 0, 0, 0], coast: [], borders: [], lakes: [] };
