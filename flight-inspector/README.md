@@ -80,7 +80,7 @@ asset paths start at `/`, so the site cannot live under a sub-path.
 ## Gateway locations
 
 Gateways missing from the TTN registry can be placed from a CSV (`gateway_id`, `latitude`, `longitude`,
-optional `altitude_m`; `NULL` means unknown):
+optional `altitude` in metres; `NULL` means unknown):
 
 ```bash
 python scripts/merge_gateways.py --flight static/flights/<id>.json --gateways ../gateways.csv [--overwrite]
@@ -95,10 +95,20 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
 - **Re-centre on flight** (or `C`) appears when the balloon is off screen and flies back to the flight.
 - **Full screen** (`F`) and **Hide UI** (`H`) give a clean view for screenshots. Click the top-right
   corner or press `H` to get the controls back.
-- **Radio horizon** draws the line-of-sight horizon under the balloon (4/3 Earth radius, receiver at ground
-  level). It grows on the way up and shrinks on the way down, tinted by ascent and descent. The dashed ring is
+- **Radio horizon** draws the line-of-sight horizon under the balloon (by default 4/3 Earth radius, receiver
+  at ground level; both adjustable in Settings). It grows on the way up and shrinks on the way down, tinted by ascent and descent. The dashed ring is
   the widest horizon so far.
 - **City names**: places of 1 M+ are always shown, 250 k+ from mid zoom, and 50 k+ close in.
+- **Settings** (top-right button) holds the finer controls, remembered per browser:
+  - theme (System / Light / Dark / Paper) and minimum city population (10 k–5 M)
+  - label and icon size (gateway masts, the balloon and pulses keep a fixed on-screen size at any zoom)
+  - radio-horizon receiver height, refraction factor k (1 or 4/3), fill opacity and the widest-so-far ring
+  - which gateways to show, the "recent" links window, and the coastline, border, lake and grid layers
+- **Figures for papers**: choose the Paper theme, optionally "Top-down view", then "Export PNG" at IEEE column
+  width (3.5 in single, 7.16 in double) and 300 or 600 dpi. Labels are drawn as real text at full resolution,
+  13 px on screen comes out as ≈ 10 pt in print, and pulses are left out. In top-down view the export adds a
+  scale bar and north arrow (the only view with one ground scale across the image). WebGL lines stay 1 device
+  pixel wide, so map lines are hairlines at print resolution.
 - Space plays or pauses, ← and → step between uplinks.
 
 Formulas and data sources are referenced in [code_sources.md](code_sources.md).

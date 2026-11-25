@@ -9,8 +9,53 @@ import type { Reception, Replay, Uplink } from './data/types';
 import type { ColorBy } from './style';
 
 export type Trail = 'latest' | 'recent' | 'all';
-/** Links stay visible this long in "recent" mode (flight time). */
-export const RECENT_MS = 5 * 60_000;
+export type Theme = 'system' | 'light' | 'dark' | 'paper';
+
+/** Fine-grained view settings, edited in the settings pane and remembered per browser. */
+export interface Settings {
+	theme: Theme;
+	/** Smallest population that gets a city label. */
+	cityMinPop: number;
+	/** Also hide smaller towns as the camera zooms out. */
+	cityZoom: boolean;
+	/** Multiplier for all text labels. */
+	labelScale: number;
+	/** Multiplier for gateway masts, the balloon and pulses (they keep a fixed size on screen). */
+	iconScale: number;
+	/** Receiver (gateway) antenna height for the radio horizon, metres. */
+	rxHeightM: number;
+	/** Effective Earth radius factor: 1 geometric, 4/3 standard atmosphere. */
+	kFactor: number;
+	horizonOpacity: number;
+	/** Dashed ring at the widest horizon reached so far. */
+	horizonMax: boolean;
+	/** Which gateways to draw: every one in the file, those heard during the flight, or those reached by now. */
+	gateways: 'all' | 'heard' | 'reached';
+	/** Links stay visible this long in "recent" mode (flight time, minutes). */
+	recentMin: number;
+	showCoast: boolean;
+	showBorders: boolean;
+	showLakes: boolean;
+	showGrid: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+	theme: 'system', cityMinPop: 50_000, cityZoom: true, labelScale: 1, iconScale: 1,
+	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonMax: true, gateways: 'all', recentMin: 5,
+	showCoast: true, showBorders: true, showLakes: true, showGrid: true
+};
+const SETTINGS_KEY = 'flight-inspector:settings';
+
+function loadSettings(): Settings {
+	try {
+		return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+	} catch {
+		return { ...DEFAULT_SETTINGS };
+	}
+}
+export function saveSettings(s: Settings) {
+	try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* private mode: not remembered */ }
+}
 /** The side panel only needs a few updates a second. */
 const PANEL_INTERVAL_MS = 250;
 
@@ -31,6 +76,7 @@ export class Player {
 	trail = $state<Trail>('recent');
 	follow = $state(false);
 	labels = $state(true);
+	settings = $state<Settings>(loadSettings());
 	cities = $state(true);
 	horizon = $state(true);
 	/** HUD and view controls; hide them for clean screenshots. */

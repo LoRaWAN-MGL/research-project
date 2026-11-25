@@ -21,7 +21,7 @@ const LAYERS = {
 const BBOX = [-5, 44, 30, 66]; // lon0, lat0, lon1, lat1
 const EPS = 0.004; // simplification tolerance in degrees (~300-450 m)
 const MIN_LAKE_POINTS = 12; // drop tiny lakes after simplification
-const MIN_CITY_POP = 50_000; // smallest town that gets a label
+const MIN_CITY_POP = 10_000; // smallest town kept; the settings pane picks the label threshold
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../static/basemap/north-europe.json');
 
 const inBox = ([lon, lat]) => lon >= BBOX[0] && lon <= BBOX[2] && lat >= BBOX[1] && lat <= BBOX[3];
