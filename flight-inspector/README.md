@@ -28,9 +28,22 @@ docker build -t flight-inspector .
 docker run --rm -p 8080:80 flight-inspector   # http://localhost:8080
 ```
 
-In Dokploy: create an Application from this repository, build type Dockerfile, build path
-`flight-inspector`, and add a domain with container port 80. Use a domain or subdomain of its own:
-asset paths start at `/`, so the site cannot live under a sub-path.
+In Dokploy:
+
+1. **Create Application** → source: this GitHub repository, branch `main`.
+2. **Build type** `Dockerfile`, Dockerfile path `Dockerfile`, **build path** `flight-inspector`
+   (the Docker context; the rest of the repo is not sent to the build).
+3. **Watch paths** (for auto-deploy on push): `flight-inspector/**`, so commits elsewhere in the
+   repo do not redeploy it.
+4. **Domains** → add a domain or subdomain, container port `80`, HTTPS on with Let's Encrypt.
+   Traefik terminates TLS; nginx only speaks HTTP inside the network. The site needs a host of its
+   own: asset paths start at `/`, so it cannot live under a sub-path.
+5. Deploy. No environment variables or volumes are needed: the flight data is baked into the image,
+   so adding a flight is a commit + redeploy.
+
+The image has a `HEALTHCHECK` on `/healthz`, so Dokploy only routes to a new container once nginx
+answers. Missing files with an extension (`/foo.json`, `/x.png`) return 404 instead of the app,
+so flight ids must not contain a `.`.
 
 ## Stack
 

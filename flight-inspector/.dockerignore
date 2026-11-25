@@ -1,7 +1,12 @@
 node_modules
 build
 .svelte-kit
+.vscode
+.git
 test
 *.log
+.env
+.env.*
 Dockerfile
 .dockerignore
+README.md
