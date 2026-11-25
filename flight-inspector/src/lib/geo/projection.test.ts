@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { azimuthalEquidistant, haversineKm } from './projection';
+import { azimuthalEquidistant, destination, haversineKm, radioHorizonKm } from './projection';
 
 describe('azimuthal equidistant projection', () => {
 	const p = azimuthalEquidistant(55.4, 10.4); // Odense
@@ -27,6 +27,29 @@ describe('azimuthal equidistant projection', () => {
 			const [la, lo] = p.inverse(...p.forward(lat, lon));
 			expect(la).toBeCloseTo(lat, 9);
 			expect(lo).toBeCloseTo(lon, 9);
+		}
+	});
+});
+
+describe('radio horizon', () => {
+	it('matches the 4.12·√h km rule of thumb for low antennas', () => {
+		expect(radioHorizonKm(100)).toBeCloseTo(4.122 * 10, 0);
+		expect(radioHorizonKm(0)).toBe(0);
+	});
+	it('is about 742 km at 32.4 km altitude', () => {
+		expect(radioHorizonKm(32431)).toBeGreaterThan(735);
+		expect(radioHorizonKm(32431)).toBeLessThan(745);
+	});
+	it('adds the receiver antenna horizon', () => {
+		expect(radioHorizonKm(1000, 15)).toBeCloseTo(radioHorizonKm(1000) + radioHorizonKm(15), 9);
+	});
+});
+
+describe('destination', () => {
+	it('lands at the requested great-circle distance', () => {
+		for (const brg of [0, 1, 2.5, 4]) {
+			const [la, lo] = destination(55.4, 10.4, brg, 700);
+			expect(haversineKm(55.4, 10.4, la, lo)).toBeCloseTo(700, 6);
 		}
 	});
 });

@@ -6,11 +6,11 @@
  * Scene units are km: x east, z south (three.js is y-up), y = altitude in km × height exaggeration.
  */
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { lowerBound, trackAt, upperBound } from '#lib/data/search.ts';
 import { segmentTrends, type Trend } from '#lib/data/trend.ts';
 import type { Gateway, Replay } from '#lib/data/types.ts';
-import { azimuthalEquidistant, type Projection } from '#lib/geo/projection.ts';
+import { azimuthalEquidistant, destination, radioHorizonKm, type Projection } from '#lib/geo/projection.ts';
 import { RECENT_MS, type ActiveRx, type Trail } from '#lib/player.svelte.ts';
 import { cssVar, metricRgb, sfRgb, valueRgb, type ColorBy, type Rgb } from '#lib/style.ts';
 import type { Basemap } from './basemap';
@@ -19,6 +19,8 @@ export interface ViewOptions {
 	colorBy: ColorBy;
 	trail: Trail;
 	labels: boolean;
+	cities: boolean;
+	horizon: boolean;
 	follow: boolean;
 	playing: boolean;
 	speed: number;
@@ -49,9 +51,22 @@ interface World {
 	ring: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
 	links: THREE.LineSegments;
 	pulses: THREE.Points;
+	/** Largest first; `dot` is the index of its point in cityDots. */
+	cities: { label: THREE.Sprite; dot: number; pop: number }[];
+	cityDots: THREE.Points;
+	horizon: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+	horizonRing: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+	horizonMax: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+	trendCol: Record<Trend, THREE.Color>;
+	trends: Trend[];
 }
 
+/** Smallest population labelled while the camera is within maxDist flight spans of its target. */
+const CITY_TIERS: [pop: number, maxDist: number][] = [[50_000, 1.8], [250_000, 4], [1_000_000, Infinity]];
+
 const MAX_PULSES = 256;
+/** Vertices per geodesic circle (horizon, reach ring). */
+const CIRCLE_N = 180;
 const LABEL_FONT = '"Barlow Semi Condensed", "Arial Narrow", sans-serif';
 
 /** Prefix stats of a gateway at time t: hits so far and the best values among them. */
@@ -72,13 +87,17 @@ export class ReplayScene {
 	readonly renderer: THREE.WebGLRenderer;
 	readonly scene = new THREE.Scene();
 	readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 5000);
-	readonly controls: OrbitControls;
+	readonly controls: MapControls;
 	#world: World | null = null;
 	#replay: Replay | null = null;
 	#proj: Projection | null = null;
 	#exag = 2;
 	#height = 600;
 	#lost = false;
+	/** The framing set by build(); re-centre flies back to it. */
+	#home = { target: new THREE.Vector3(), pos: new THREE.Vector3() };
+	#tween: { t0: number; fromT: THREE.Vector3; fromP: THREE.Vector3 } | null = null;
+	#ndc = new THREE.Vector3();
 	#linkMat = new THREE.ShaderMaterial({
 		transparent: true,
 		depthWrite: false,
@@ -97,7 +116,9 @@ export class ReplayScene {
 		this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 		this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 		this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-		this.controls = new OrbitControls(this.camera, canvas);
+		// Map-style: left-drag pans across the ground, right-drag (or ctrl/shift + left) rotates.
+		this.controls = new MapControls(this.camera, canvas);
+		this.controls.screenSpacePanning = false;
 		this.controls.enableDamping = true;
 		this.controls.dampingFactor = 0.08;
 		this.controls.maxPolarAngle = Math.PI * 0.495;
@@ -146,8 +167,19 @@ export class ReplayScene {
 		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
 		for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
 		if (!isFinite(x0)) { x0 = z0 = -10; x1 = z1 = 10; }
-		const span = Math.max(x1 - x0, z1 - z0, 20), m = span * 0.12;
-		x0 -= m; x1 += m; z0 -= m; z1 += m;
+		const fm = Math.max(x1 - x0, z1 - z0, 20) * 0.12;
+		x0 -= fm; x1 += fm; z0 -= fm; z1 += fm;
+		// Draw the whole basemap, not just the box around the flight, so neighbouring countries
+		// fill the view when zooming out or panning (e.g. for screenshots).
+		const [bl0, ba0, bl1, ba1] = this.basemap.bbox;
+		if (bl1 > bl0 && ba1 > ba0) for (let i = 0; i <= 40; i++) {
+			const f = i / 40;
+			for (const [la, lo] of [[ba0, bl0 + (bl1 - bl0) * f], [ba1, bl0 + (bl1 - bl0) * f], [ba0 + (ba1 - ba0) * f, bl0], [ba0 + (ba1 - ba0) * f, bl1]]) {
+				const v = this.xyz(la, lo, 0);
+				x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+			}
+		}
+		const span = Math.max(x1 - x0, z1 - z0);
 		let tx0 = Infinity, tx1 = -Infinity, tz0 = Infinity, tz1 = -Infinity;
 		for (const p of replay.track) {
 			const v = this.xyz(p.lat, p.lon, 0);
@@ -161,7 +193,7 @@ export class ReplayScene {
 		// --- ground
 		// Drawn first and without depth writes: map lines lie only metres above it, and at
 		// continental zoom the depth buffer can't separate them, so lines would flicker into dashes.
-		const ground = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0),
+		const ground = new THREE.Mesh(new THREE.PlaneGeometry((x1 - x0) * 3, (z1 - z0) * 3),
 			new THREE.MeshBasicMaterial({ color: col('--scene-ground'), depthWrite: false }));
 		ground.renderOrder = -1;
 		ground.rotation.x = -Math.PI / 2;
@@ -231,6 +263,43 @@ export class ReplayScene {
 		layer(this.basemap.borders, 0.009, col('--scene-border'), 0.85);
 		layer(this.basemap.coast, 0.01, col('--scene-coast'));
 
+		// --- population centres: a dot and a label each; update() picks which are shown by zoom
+		const cities: World['cities'] = [], cv: number[] = [];
+		const cityCol = cssVar('--muted');
+		for (const [name, lon, lat, pop] of this.basemap.cities ?? []) {
+			const p = this.xyz(lat, lon, 0);
+			if (!inBox(p.x, p.z)) continue;
+			const big = pop >= 1_000_000;
+			const label = this.#makeLabel(name, cityCol, big ? 13 : 11, big ? 700 : 500);
+			label.center.set(-0.04, 0.5);
+			label.position.set(p.x, 0.02, p.z);
+			label.renderOrder = 8;
+			group.add(label); labels.push(label);
+			cities.push({ label, dot: cv.length / 3, pop });
+			cv.push(p.x, 0.012, p.z);
+		}
+		const cityDots = new THREE.Points(lineGeom(cv), new THREE.PointsMaterial({ color: new THREE.Color(cityCol), size: 4, sizeAttenuation: false }));
+		group.add(cityDots);
+
+		// --- radio horizon under the balloon: filled disc, its edge, and the widest edge so far
+		// These are geodesic circles, recomputed per frame: a scaled circle in this projection would
+		// be off by up to a few percent this far from the projection centre.
+		const circle = () => {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((CIRCLE_N + 1) * 3), 3));
+			return g;
+		};
+		const discG = circle(); // vertex 0 is the centre, then CIRCLE_N rim points (fan)
+		const fan: number[] = [];
+		for (let i = 1; i <= CIRCLE_N; i++) fan.push(0, i, (i % CIRCLE_N) + 1);
+		discG.setIndex(fan);
+		const horizon = new THREE.Mesh(discG,
+			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+		const horizonRing = new THREE.Line(circle(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+		const horizonMax = new THREE.Line(circle(), new THREE.LineDashedMaterial({ color: col('--scene-grid'), dashSize: 6, gapSize: 6, transparent: true, opacity: 0.9 }));
+		for (const o of [horizon, horizonRing, horizonMax]) o.frustumCulled = false;
+		group.add(horizon, horizonRing, horizonMax);
+
 		// --- flight path: faint full path, solid "flown so far" path, and its ground shadow
 		const pv: number[] = [];
 		for (const p of replay.track) {
@@ -244,7 +313,8 @@ export class ReplayScene {
 		// climb, descent and level flight instead of fading across a segment.
 		const trendCol: Record<Trend, THREE.Color> = { up: col('--scene-ascent'), down: col('--scene-descent'), level: col('--scene-shadow') };
 		const sv: number[] = [], sc: number[] = [];
-		segmentTrends(replay.track).forEach((tr, i) => {
+		const trends = segmentTrends(replay.track);
+		trends.forEach((tr, i) => {
 			const c = trendCol[tr];
 			for (const j of [i, i + 1]) {
 				sv.push(pv[j * 3], 0.02, pv[j * 3 + 2]);
@@ -271,10 +341,8 @@ export class ReplayScene {
 		const balloon = new THREE.Mesh(new THREE.SphereGeometry(unit * 1.1, 20, 14), new THREE.MeshBasicMaterial({ color: pathCol }));
 		const drop = new THREE.Line(lineGeom([0, 0, 0, 0, 1, 0]),
 			new THREE.LineDashedMaterial({ color: pathCol, dashSize: unit * 1.2, gapSize: unit * 1.2, transparent: true, opacity: 0.6 }));
-		const rv: number[] = [];
-		for (let i = 0; i <= 128; i++) { const a = (i / 128) * Math.PI * 2; rv.push(Math.cos(a), 0, Math.sin(a)); }
-		const ring = new THREE.Line(lineGeom(rv), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
-		ring.position.y = 0.03;
+		const ring = new THREE.Line(circle(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+		ring.frustumCulled = false;
 		group.add(balloon, drop, ring);
 
 		// --- gateways
@@ -312,15 +380,20 @@ export class ReplayScene {
 		pulses.renderOrder = 5;
 		group.add(links, pulses);
 
-		this.#world = { group, gw, labels, unit, fspan, maxSeg, done, shadow, upPts, balloon, drop, ring, links, pulses };
+		this.#world = { group, gw, labels, unit, fspan, maxSeg, done, shadow, upPts, balloon, drop, ring, links, pulses,
+			cities, cityDots, horizon, horizonRing, horizonMax, trendCol, trends };
 
+		const cx = (tx0 + tx1) / 2, cz = (tz0 + tz1) / 2, hy = (replay.maxAlt / 1000) * exag, fs = fspan * 1.15;
+		this.#home.target.set(cx, hy * 0.35, cz);
+		this.#home.pos.set(cx - fs * 0.5, hy * 0.6 + fs * 0.55, cz + fs * 0.95);
 		if (!keepCamera) {
-			const cx = (tx0 + tx1) / 2, cz = (tz0 + tz1) / 2, hy = (replay.maxAlt / 1000) * exag, fs = fspan * 1.15;
-			this.controls.target.set(cx, hy * 0.35, cz);
-			this.camera.position.set(cx - fs * 0.5, hy * 0.6 + fs * 0.55, cz + fs * 0.95);
+			this.#tween = null;
+			this.controls.target.copy(this.#home.target);
+			this.camera.position.copy(this.#home.pos);
 		}
+		this.controls.maxDistance = span * 2.5;
 		this.camera.near = fspan / 2000;
-		this.camera.far = Math.max(span, fspan) * 12;
+		this.camera.far = span * 8;
 		this.camera.updateProjectionMatrix();
 		this.#rescaleLabels();
 	}
@@ -340,15 +413,49 @@ export class ReplayScene {
 		W.drop.computeLineDistances();
 		W.drop.geometry.computeBoundingSphere();
 
+		// radio horizon: grows on the way up, shrinks on the way down
+		const hz = radioHorizonKm(p.alt);
+		W.horizon.visible = W.horizonRing.visible = W.horizonMax.visible = o.horizon;
+		if (o.horizon) {
+			const tc = W.trendCol[W.trends[Math.min(Math.max(0, ti - 1), W.trends.length - 1)] ?? 'level'];
+			this.#geoCircle(W.horizonRing.geometry, p.lat, p.lon, hz, 0.016, 0);
+			W.horizon.geometry.attributes.position.array.set(W.horizonRing.geometry.attributes.position.array.subarray(0, CIRCLE_N * 3), 3);
+			W.horizon.geometry.attributes.position.setXYZ(0, bp.x, 0.015, bp.z);
+			W.horizon.geometry.attributes.position.needsUpdate = true;
+			W.horizon.material.color.copy(tc);
+			W.horizonRing.material.color.copy(tc);
+			// widest horizon so far, around the point where it was reached
+			let best = 0, bi = -1;
+			for (let i = 0; i < ti; i++) if (R.track[i].alt > best) { best = R.track[i].alt; bi = i; }
+			const mr = radioHorizonKm(best);
+			if (bi >= 0 && mr > hz + 1) {
+				this.#geoCircle(W.horizonMax.geometry, R.track[bi].lat, R.track[bi].lon, mr, 0.016, 0);
+				W.horizonMax.computeLineDistances();
+			} else W.horizonMax.visible = false;
+		}
+
+		// city labels: big cities always, smaller ones as the camera gets closer
+		const camD = this.camera.position.distanceTo(this.controls.target) / W.fspan;
+		const minPop = CITY_TIERS.find(([, d]) => camD <= d)![0];
+		W.cityDots.visible = o.cities;
+		// cities are sorted by population, so the shown ones are the first `shown` dots
+		let shown = 0;
+		for (const c of W.cities) {
+			c.label.visible = o.cities && c.pop >= minPop;
+			if (c.label.visible) shown = c.dot + 1;
+		}
+		W.cityDots.geometry.setDrawRange(0, shown);
+
 		const k = upperBound(R.ups, t);
 		W.upPts.geometry.setDrawRange(0, k);
 		const last = k ? R.ups[k - 1] : null;
 
 		if (last?.maxGd) {
-			const lp = this.xyz(last.lat!, last.lon!, 0);
 			W.ring.visible = true;
-			W.ring.position.x = lp.x; W.ring.position.z = lp.z;
-			W.ring.scale.set(last.maxGd, 1, last.maxGd);
+			if (W.ring.userData.up !== last) {
+				this.#geoCircle(W.ring.geometry, last.lat!, last.lon!, last.maxGd, 0.03, 0);
+				W.ring.userData.up = last;
+			}
 			W.ring.material.color.setRGB(...sfRgb(last.sf));
 		} else W.ring.visible = false;
 
@@ -407,7 +514,7 @@ export class ReplayScene {
 			G.mast.scale.setScalar(act ? 1.35 : 1);
 		}
 
-		if (o.follow) {
+		if (o.follow && !this.#tween) {
 			const d = bp.clone().sub(this.controls.target).multiplyScalar(0.08);
 			this.controls.target.add(d);
 			this.camera.position.add(d);
@@ -417,6 +524,12 @@ export class ReplayScene {
 
 	render() {
 		if (this.#lost) return;
+		if (this.#tween) {
+			const f = Math.min(1, (performance.now() - this.#tween.t0) / 700), e = f * f * (3 - 2 * f);
+			this.controls.target.lerpVectors(this.#tween.fromT, this.#home.target, e);
+			this.camera.position.lerpVectors(this.#tween.fromP, this.#home.pos, e);
+			if (f >= 1) this.#tween = null;
+		}
 		this.controls.update();
 		this.renderer.render(this.scene, this.camera);
 	}
@@ -428,6 +541,31 @@ export class ReplayScene {
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
 		this.#rescaleLabels();
+	}
+
+	/** Write a closed geodesic circle of radius rKm around (lat, lon) into g, starting at vertex `from`. */
+	#geoCircle(g: THREE.BufferGeometry, lat: number, lon: number, rKm: number, y: number, from: number) {
+		const a = g.attributes.position as THREE.BufferAttribute;
+		for (let i = 0; i <= CIRCLE_N; i++) {
+			const [la, lo] = destination(lat, lon, (i / CIRCLE_N) * Math.PI * 2, rKm);
+			const [x, yN] = this.#proj!.forward(la, lo);
+			a.setXYZ(from + i, x, y, -yN);
+		}
+		a.needsUpdate = true;
+	}
+
+	/** Fly back to the framing of the whole flight. */
+	recenter() {
+		this.#tween = { t0: performance.now(), fromT: this.controls.target.clone(), fromP: this.camera.position.clone() };
+	}
+
+	/** True when the balloon is off screen or the camera has wandered far from the flight. */
+	get outOfView(): boolean {
+		const W = this.#world;
+		if (!W || this.#tween) return false;
+		const n = this.#ndc.copy(W.balloon.position).project(this.camera);
+		const far = this.camera.position.distanceTo(this.controls.target) > this.#home.pos.distanceTo(this.#home.target) * 3;
+		return far || n.z > 1 || Math.abs(n.x) > 1 || Math.abs(n.y) > 1;
 	}
 
 	/** Centre the view on a gateway, keeping the camera's offset. */
@@ -448,12 +586,12 @@ export class ReplayScene {
 		this.renderer.dispose();
 	}
 
-	#makeLabel(text: string, color: string, px = 13): THREE.Sprite {
+	#makeLabel(text: string, color: string, px = 13, weight = 600): THREE.Sprite {
 		const c = document.createElement('canvas'), ctx = c.getContext('2d')!, dpr = 2;
-		ctx.font = `600 ${px * dpr}px ${LABEL_FONT}`;
+		ctx.font = `${weight} ${px * dpr}px ${LABEL_FONT}`;
 		const w = Math.ceil(ctx.measureText(text).width) + 10 * dpr, h = (px + 8) * dpr;
 		c.width = w; c.height = h;
-		ctx.font = `600 ${px * dpr}px ${LABEL_FONT}`;
+		ctx.font = `${weight} ${px * dpr}px ${LABEL_FONT}`;
 		ctx.textBaseline = 'middle';
 		ctx.fillStyle = color;
 		ctx.fillText(text, 5 * dpr, h / 2);

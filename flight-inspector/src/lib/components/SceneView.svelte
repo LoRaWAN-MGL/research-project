@@ -12,9 +12,18 @@
 	let stage: HTMLElement;
 	let scene = $state.raw<ReplayScene | null>(null);
 	let glError = $state('');
+	let fullscreen = $state(false);
+	let lost = $state(false);
 
 	export function focusGateway(id: string) {
 		scene?.focusGateway(id);
+	}
+	export function recenter() {
+		scene?.recenter();
+	}
+	export function toggleFullscreen() {
+		if (document.fullscreenElement) document.exitFullscreen();
+		else stage.requestFullscreen?.().catch((err) => console.warn('Full screen refused:', err));
 	}
 
 	onMount(() => {
@@ -31,6 +40,8 @@
 		scene = s;
 		// handle for poking at the scene from the dev tools console
 		if (import.meta.env.DEV) (window as unknown as { __scene: ReplayScene }).__scene = s;
+		const onFs = () => (fullscreen = document.fullscreenElement === stage);
+		document.addEventListener('fullscreenchange', onFs);
 		const ro = new ResizeObserver(() => s.resize(stage.clientWidth, stage.clientHeight));
 		ro.observe(stage);
 		let failed = false;
@@ -39,9 +50,12 @@
 			try {
 				s.update(player.t, {
 					colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: player.follow,
+					cities: player.cities, horizon: player.horizon,
 					playing: player.playing, speed: player.speed, reduceMotion: player.reduceMotion
 				});
 				s.render();
+				const out = s.outOfView;
+				if (out !== lost) lost = out;
 			} catch (err) {
 				failed = true;
 				console.error(err);
@@ -51,6 +65,7 @@
 		return () => {
 			off();
 			ro.disconnect();
+			document.removeEventListener('fullscreenchange', onFs);
 			s.dispose();
 			scene = null;
 		};
@@ -75,8 +90,13 @@
 
 <section class="stage" bind:this={stage} aria-label="3D flight view">
 	<canvas bind:this={canvas}></canvas>
+	{#if player.overlays}
 	<Hud />
 	<div class="viewctl">
+		<div class="row btns">
+			<button class="btn" type="button" onclick={toggleFullscreen} title="Full screen (F)">{fullscreen ? 'Exit full screen' : 'Full screen'}</button>
+			<button class="btn" type="button" onclick={() => (player.overlays = false)} title="Hide overlays for a screenshot (H)">Hide UI</button>
+		</div>
 		<div class="row">
 			<label for="exag">Height ×{player.exag}</label>
 			<input type="range" id="exag" min="1" max="10" step="0.5" bind:value={player.exag} />
@@ -89,13 +109,19 @@
 		</div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.follow} /> Follow balloon</label></div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.labels} /> Gateway names</label></div>
+		<div class="row"><label><input type="checkbox" bind:checked={player.cities} /> City names</label></div>
+		<div class="row"><label><input type="checkbox" bind:checked={player.horizon} /> Radio horizon</label></div>
 		<div class="row legend" aria-label="Ground track colours">
 			<span><i style="background: var(--scene-ascent)"></i>Ascent</span>
 			<span><i style="background: var(--scene-descent)"></i>Descent</span>
 		</div>
 	</div>
-	{#if glError}<div class="gl-err" role="alert">{glError}</div>{/if}
+	{#if lost}<button class="btn primary recenter" type="button" onclick={recenter} title="Back to the flight (C)">Re-centre on flight</button>{/if}
 	{#if note}<div class="note-flag">{note}</div>{/if}
+	{:else}
+	<button class="show-ui" type="button" onclick={() => (player.overlays = true)} title="Show controls (H)" aria-label="Show controls"></button>
+	{/if}
+	{#if glError}<div class="gl-err" role="alert">{glError}</div>{/if}
 </section>
 
 <style>
@@ -104,6 +130,12 @@
 	.viewctl { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 	.row { display: flex; gap: 6px; align-items: center; background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; font-size: 13px; }
 	input[type='range'] { width: 110px; accent-color: var(--accent); }
+	.btns { padding: 3px; gap: 4px; background: none; border: none; }
+	.btns .btn { padding: 4px 12px; font-size: 13px; }
+	.recenter { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); }
+	/* invisible corner target to bring the UI back without a keyboard */
+	.show-ui { position: absolute; right: 0; top: 0; width: 40px; height: 40px; opacity: 0; border: none; background: none; cursor: pointer; }
+	.stage:fullscreen { min-height: 0; height: 100vh; width: 100vw; }
 	.legend { gap: 12px; color: var(--muted); }
 	.legend span { display: inline-flex; align-items: center; gap: 6px; }
 	.legend i { width: 16px; height: 3px; border-radius: 2px; }

@@ -31,6 +31,10 @@ export class Player {
 	trail = $state<Trail>('recent');
 	follow = $state(false);
 	labels = $state(true);
+	cities = $state(true);
+	horizon = $state(true);
+	/** HUD and view controls; hide them for clean screenshots. */
+	overlays = $state(true);
 	/** Bumped when the colour scheme changes; canvas views rebuild with the new tokens. */
 	themeVersion = $state(0);
 	readonly reduceMotion: boolean;
