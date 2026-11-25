@@ -7,12 +7,17 @@
  */
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { lowerBound, trackAt, upperBound } from '#lib/data/search.ts';
 import { segmentTrends, type Trend } from '#lib/data/trend.ts';
 import type { Gateway, Replay } from '#lib/data/types.ts';
-import { azimuthalEquidistant, destination, radioHorizonKm, type Projection } from '#lib/geo/projection.ts';
-import type { ActiveRx, Settings, Trail } from '#lib/player.svelte.ts';
-import { cssVar, metricRgb, sfRgb, valueRgb, type ColorBy, type Rgb } from '#lib/style.ts';
+import { azimuthalEquidistant, bearing, destination, radioHorizonKm, type Projection } from '#lib/geo/projection.ts';
+import type { ActiveRx, AnnotationId, Settings, Trail } from '#lib/player.svelte.ts';
+import { cssVar, fmtAlt, fmtKm, metricRgb, sfRgb, valueRgb, type ColorBy, type Rgb } from '#lib/style.ts';
 import type { Basemap } from './basemap';
 
 export interface ViewOptions {
@@ -26,6 +31,19 @@ export interface ViewOptions {
 	speed: number;
 	reduceMotion: boolean;
 	s: Settings;
+	/** Show only this gateway and its links. */
+	solo: string | null;
+}
+
+/** Label on one of the circles, anchored at a bearing from the circle's centre. */
+export interface Annotation {
+	/** A circle label (draggable along its circle) or the label on a soloed gateway's link (fixed at its midpoint). */
+	id: AnnotationId | 'link';
+	text: string;
+	lat: number;
+	lon: number;
+	/** Point on the circle where the label sits. */
+	pos: THREE.Vector3;
 }
 
 interface GwHandle {
@@ -49,13 +67,19 @@ interface World {
 	unit: number;
 	fspan: number;
 	maxSeg: number;
-	done: THREE.Line;
-	shadow: THREE.LineSegments;
+	/** Flight path so far and its ground shadow: "fat" lines, so they can be wider than 1 px. */
+	done: Line2;
+	shadow: LineSegments2;
+	/** Faint full path, path so far (flight line), ground track: widths follow the settings and canvas size. */
+	fatMats: [full: LineMaterial, done: LineMaterial, track: LineMaterial];
+	full: Line2;
 	upPts: THREE.Points;
 	balloon: THREE.Mesh;
 	drop: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
 	ring: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
 	links: THREE.LineSegments;
+	/** Links to a soloed gateway, drawn thick so a single reception reads in print. */
+	soloLinks: LineSegments2;
 	pulses: THREE.Points;
 	/** Largest first; `dot` is the index of its point in cityDots. */
 	cities: { label: THREE.Sprite; dot: number; pop: number }[];
@@ -105,6 +129,7 @@ export class ReplayScene {
 	#proj: Projection | null = null;
 	#exag = 2;
 	#height = 600;
+	#width = 800;
 	#lost = false;
 	/** The framing set by build(); re-centre flies back to it. */
 	#home = { target: new THREE.Vector3(), pos: new THREE.Vector3() };
@@ -113,6 +138,11 @@ export class ReplayScene {
 	#cssScale = 1;
 	#ndc = new THREE.Vector3();
 	#labelScale = 1;
+	#flat = false;
+	#ray = new THREE.Raycaster();
+	#ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+	/** Circle labels of the last update(); the view positions them on screen. */
+	annotations: Annotation[] = [];
 	#linkMat = new THREE.ShaderMaterial({
 		transparent: true,
 		depthWrite: false,
@@ -210,8 +240,8 @@ export class ReplayScene {
 		// Drawn first and without depth writes: map lines lie only metres above it, and at
 		// continental zoom the depth buffer can't separate them, so lines would flicker into dashes.
 		const ground = new THREE.Mesh(new THREE.PlaneGeometry((x1 - x0) * 3, (z1 - z0) * 3),
-			new THREE.MeshBasicMaterial({ color: col('--scene-ground'), depthWrite: false }));
-		ground.renderOrder = -1;
+			new THREE.MeshBasicMaterial({ color: col('--scene-sea'), depthWrite: false }));
+		ground.renderOrder = -3;
 		ground.rotation.x = -Math.PI / 2;
 		ground.position.set((x0 + x1) / 2, -0.01, (z0 + z1) / 2);
 		group.add(ground);
@@ -258,7 +288,9 @@ export class ReplayScene {
 			lb.position.set(x0 - unit * 6, 0, west.z);
 			group.add(lb); labels.push(lb); grid.push(lb);
 		}
-		const gridLines = new THREE.LineSegments(lineGeom(gv), new THREE.LineBasicMaterial({ color: col('--scene-grid') }));
+		// faint, and drawn before coast and borders so it never reads as one of them
+		const gridLines = new THREE.LineSegments(lineGeom(gv), new THREE.LineBasicMaterial({ color: col('--scene-grid'), transparent: true, opacity: 0.6, depthWrite: false }));
+		gridLines.renderOrder = -1;
 		group.add(gridLines); grid.push(gridLines);
 
 		// --- basemap layers, clipped to the ground plane
@@ -277,10 +309,33 @@ export class ReplayScene {
 			group.add(obj);
 			return [obj];
 		};
+		// filled land on the sea-coloured ground, then lakes cut out in sea colour; the coastline is the
+		// edge between the two, and borders are lighter so they never look like coast
+		const fill = (polys: number[][][] | undefined, y: number, color: THREE.Color, order: number) => {
+			const pos: number[] = [], idx: number[] = [];
+			for (const rings of polys ?? []) {
+				const pts = rings.map((r) => {
+					const out: THREE.Vector2[] = [];
+					for (let i = 0; i + 1 < r.length; i += 2) { const v = this.xyz(r[i + 1], r[i], 0); out.push(new THREE.Vector2(v.x, v.z)); }
+					return out;
+				});
+				const base = pos.length / 3;
+				for (const f of THREE.ShapeUtils.triangulateShape(pts[0], pts.slice(1))) idx.push(base + f[0], base + f[1], base + f[2]);
+				for (const p of pts.flat()) pos.push(p.x, y, p.y);
+			}
+			const g = lineGeom(pos);
+			g.setIndex(idx);
+			const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, depthWrite: false, side: THREE.DoubleSide }));
+			m.renderOrder = order;
+			group.add(m);
+			return m;
+		};
+		fill(this.basemap.land, 0.001, col('--scene-land'), -2);
+		const lakeOutlines = (this.basemap.lakeAreas ?? []).flatMap((rings) => rings.map((r) => [...r, r[0], r[1]]));
 		const layers: World['layers'] = {
 			grid,
-			lakes: layer(this.basemap.lakes, 0.008, col('--scene-lake')),
-			borders: layer(this.basemap.borders, 0.009, col('--scene-border'), 0.85),
+			lakes: [fill(this.basemap.lakeAreas, 0.002, col('--scene-sea'), -1), ...layer(lakeOutlines, 0.008, col('--scene-lake'), 0.7)],
+			borders: layer(this.basemap.borders, 0.009, col('--scene-border'), 0.75),
 			coast: layer(this.basemap.coast, 0.01, col('--scene-coast'))
 		};
 
@@ -328,8 +383,15 @@ export class ReplayScene {
 			pv.push(v.x, v.y, v.z);
 		}
 		const pathCol = col('--scene-path');
-		group.add(new THREE.Line(lineGeom(pv), new THREE.LineBasicMaterial({ color: pathCol, transparent: true, opacity: 0.22 })));
-		const done = new THREE.Line(lineGeom(pv), new THREE.LineBasicMaterial({ color: pathCol }));
+		const fullMat = new LineMaterial({ color: pathCol.getHex(), transparent: true, opacity: 0.22 });
+		const doneMat = new LineMaterial({ color: pathCol.getHex() });
+		// ground track dashed, flight line solid, so the two stay distinct where they overlap (top-down, 2D)
+		const shadowMat = new LineMaterial({ vertexColors: true, dashed: true });
+		const fatMats: World['fatMats'] = [fullMat, doneMat, shadowMat];
+		const fullG = new LineGeometry(), doneG = new LineGeometry();
+		fullG.setPositions(pv); doneG.setPositions(pv);
+		const done = new Line2(doneG, doneMat), full = new Line2(fullG, fullMat);
+		group.add(full);
 		// The shadow is separate segments (2 vertices each) so the colour switches sharply between
 		// climb, descent and level flight instead of fading across a segment.
 		const trendCol: Record<Trend, THREE.Color> = { up: col('--scene-ascent'), down: col('--scene-descent'), level: col('--scene-shadow') };
@@ -342,9 +404,11 @@ export class ReplayScene {
 				sc.push(c.r, c.g, c.b);
 			}
 		});
-		const shadowG = lineGeom(sv);
-		shadowG.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
-		const shadow = new THREE.LineSegments(shadowG, new THREE.LineBasicMaterial({ vertexColors: true }));
+		const shadowG = new LineSegmentsGeometry();
+		shadowG.setPositions(sv);
+		shadowG.setColors(sc);
+		const shadow = new LineSegments2(shadowG, shadowMat);
+		shadow.computeLineDistances();
 		group.add(done, shadow);
 
 		// --- uplink markers on the path, coloured by SF
@@ -401,10 +465,13 @@ export class ReplayScene {
 		const pulses = new THREE.Points(pg, new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true, depthTest: false }));
 		pulses.frustumCulled = false;
 		pulses.renderOrder = 5;
-		group.add(links, pulses);
+		const soloLinks = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ vertexColors: true }));
+		soloLinks.frustumCulled = false;
+		soloLinks.renderOrder = 4;
+		group.add(links, pulses, soloLinks);
 
 		this.#world = { group, gw, labels, unit, fspan, maxSeg, done, shadow, upPts, balloon, drop, ring, links, pulses,
-			cities, cityDots, horizon, horizonRing, horizonMax, trendCol, trends, layers };
+			cities, cityDots, horizon, horizonRing, horizonMax, trendCol, trends, layers, fatMats, full, soloLinks };
 
 		const cx = (tx0 + tx1) / 2, cz = (tz0 + tz1) / 2, hy = (replay.maxAlt / 1000) * exag, fs = fspan * 1.15;
 		this.#home.target.set(cx, hy * 0.35, cz);
@@ -426,6 +493,9 @@ export class ReplayScene {
 		const W = this.#world, R = this.#replay, active = new Map<string, ActiveRx>();
 		if (!W || !R) return active;
 		const S = o.s;
+		// Label culling and icon sizes project through the camera; its matrices are otherwise only
+		// refreshed at render time, which is too late right after the camera was moved (fit, export).
+		this.camera.updateMatrixWorld();
 		if (S.labelScale !== this.#labelScale) { this.#labelScale = S.labelScale; this.#rescaleLabels(); }
 		for (const [k, objs] of Object.entries(W.layers)) {
 			const on = k === 'grid' ? S.showGrid : k === 'coast' ? S.showCoast : k === 'borders' ? S.showBorders : S.showLakes;
@@ -433,14 +503,25 @@ export class ReplayScene {
 		}
 		// km per CSS pixel at distance 1 from the camera, times the icon scale
 		const px = (S.iconScale * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / (this.#height / this.#cssScale);
+		// ground-track dashes: about 8 px on, 5 px off at the view centre, at any zoom
+		const kmPx = (px / S.iconScale) * this.camera.position.distanceTo(this.controls.target);
+		W.fatMats[2].dashSize = 8 * kmPx * Math.max(1, S.trackWidth / 2);
+		W.fatMats[2].gapSize = 5 * kmPx * Math.max(1, S.trackWidth / 2);
 		for (const G of W.gw.values()) {
 			G.h = MAST_PX * px * this.camera.position.distanceTo(G.base);
 			G.pos.y = G.h * 0.9;
 			G.label.position.y = G.h * 1.4;
 		}
 		const ti = upperBound(R.track, t);
-		W.done.geometry.setDrawRange(0, Math.max(1, ti));
-		W.shadow.geometry.setDrawRange(0, 2 * Math.max(0, ti - 1));
+		// fat lines draw one instance per segment
+		W.done.geometry.instanceCount = Math.max(0, ti - 1);
+		W.shadow.geometry.instanceCount = Math.max(0, ti - 1);
+		const [fullMat, doneMat, trackMat] = W.fatMats;
+		for (const m of W.fatMats) m.resolution.set(this.#width, this.#height);
+		fullMat.linewidth = doneMat.linewidth = S.pathWidth * this.#cssScale;
+		trackMat.linewidth = S.trackWidth * this.#cssScale;
+		W.full.visible = W.done.visible = S.showFlightLine;
+		W.shadow.visible = S.showGroundTrack;
 		const p = trackAt(R.track, t) ?? { lat: R.origin.lat0, lon: R.origin.lon0, alt: 0 };
 		const bp = this.xyz(p.lat, p.lon, p.alt);
 		W.balloon.position.copy(bp);
@@ -472,16 +553,42 @@ export class ReplayScene {
 				W.horizonMax.computeLineDistances();
 			} else W.horizonMax.visible = false;
 		}
+		const annos: Annotation[] = [];
+		const anno = (id: AnnotationId, text: string, lat: number, lon: number, rKm: number) => {
+			const [la, lo] = destination(lat, lon, (S.annoBearing[id] * Math.PI) / 180, rKm);
+			annos.push({ id, text, lat, lon, pos: this.xyz(la, lo, 0).setY(0.02) });
+		};
+		if (o.horizon && S.annotate) {
+			anno('horizon', `Radio horizon ${fmtKm(hz)}`, p.lat, p.lon, hz);
+			if (W.horizonMax.visible) {
+				let best = 0, bi = 0;
+				for (let i = 0; i < ti; i++) if (R.track[i].alt > best) { best = R.track[i].alt; bi = i; }
+				anno('max', `Widest horizon ${fmtKm(radioHorizonKm(best, S.rxHeightM, S.kFactor))} (at ${fmtAlt(best)})`,
+					R.track[bi].lat, R.track[bi].lon, radioHorizonKm(best, S.rxHeightM, S.kFactor));
+			}
+		}
 
 		// city labels: big cities always, smaller ones as the camera gets closer
 		const camD = this.camera.position.distanceTo(this.controls.target) / W.fspan;
 		const minPop = Math.max(S.cityMinPop, S.cityZoom ? CITY_TIERS.find(([, d]) => camD <= d)![0] : 0);
 		W.cityDots.visible = o.cities;
-		// cities are sorted by population, so the shown ones are the first `shown` dots
+		// Cities are sorted by population, so the candidates are the first `shown` dots. Labels are placed
+		// largest first and skipped where they would overlap one already placed, so they never pile up.
 		let shown = 0;
+		const cw = this.#width / this.#cssScale, ch = this.#height / this.#cssScale, boxes: number[] = [], v = this.#ndc;
 		for (const c of W.cities) {
-			c.label.visible = o.cities && c.pop >= minPop;
-			if (c.label.visible) shown = c.dot + 1;
+			c.label.visible = false;
+			if (!o.cities || c.pop < minPop) continue;
+			shown = c.dot + 1;
+			v.copy(c.label.position).project(this.camera);
+			if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+			const lh = c.label.userData.hpx * this.#labelScale, lw = lh * c.label.userData.ratio;
+			const x0 = ((v.x + 1) / 2) * cw - 3, y0 = ((1 - v.y) / 2) * ch - lh / 2, x1 = x0 + lw + 3, y1 = y0 + lh;
+			let free = true;
+			for (let i = 0; i < boxes.length && free; i += 4) free = x1 < boxes[i] || x0 > boxes[i + 2] || y1 < boxes[i + 1] || y0 > boxes[i + 3];
+			if (!free) continue;
+			boxes.push(x0, y0, x1, y1);
+			c.label.visible = true;
 		}
 		W.cityDots.geometry.setDrawRange(0, shown);
 
@@ -491,12 +598,15 @@ export class ReplayScene {
 
 		if (last?.maxGd) {
 			W.ring.visible = true;
+			// while soloing, the link label gives the distance instead, so the two don't compete
+			if (S.annotate && !o.solo) anno('reach', `Furthest gateway ${fmtKm(last.maxGd)}`, last.lat!, last.lon!, last.maxGd);
 			if (W.ring.userData.up !== last) {
 				this.#geoCircle(W.ring.geometry, last.lat!, last.lon!, last.maxGd, 0.03, 0);
 				W.ring.userData.up = last;
 			}
 			W.ring.material.color.setRGB(...sfRgb(last.sf));
 		} else W.ring.visible = false;
+		this.annotations = annos;
 
 		// links: one segment per reception in the trail window, newest brightest
 		let from = k - 1;
@@ -515,12 +625,16 @@ export class ReplayScene {
 			const realAge = age / o.speed / 1000; // seconds of wall-clock time since the uplink
 			for (const r of u.rx) {
 				const G = W.gw.get(r.gw);
-				if (!G || n >= W.maxSeg) continue;
+				if (!G || n >= W.maxSeg || (o.solo && r.gw !== o.solo)) continue;
 				const c = metricRgb(o.colorBy, r, u.sf);
 				pos.set([up.x, up.y, up.z, G.pos.x, G.pos.y, G.pos.z], n * 6);
 				rgba.set([c[0], c[1], c[2], a, c[0], c[1], c[2], a * 0.75], n * 8);
 				n++;
 				if (isLast) active.set(r.gw, { r, sf: u.sf });
+				if (isLast && o.solo && S.annotate) {
+					annos.push({ id: 'link', text: fmtKm(r.gd), lat: u.lat!, lon: u.lon!,
+						pos: up.clone().lerp(G.pos, 0.5) });
+				}
 				if (!o.reduceMotion && o.playing && realAge < 0.9 && np < MAX_PULSES) {
 					const f = realAge / 0.9;
 					ppos.set([up.x + (G.pos.x - up.x) * f, up.y + (G.pos.y - up.y) * f, up.z + (G.pos.z - up.z) * f], np * 3);
@@ -528,6 +642,19 @@ export class ReplayScene {
 					np++;
 				}
 			}
+		}
+		// solo: the same links again as thick lines (rebuilt per frame, but only a handful of segments)
+		W.soloLinks.visible = !!o.solo && n > 0;
+		if (W.soloLinks.visible) {
+			const g = new LineSegmentsGeometry();
+			g.setPositions(pos.subarray(0, n * 6));
+			const col: number[] = [];
+			for (let i = 0; i < n * 2; i++) col.push(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+			g.setColors(col);
+			W.soloLinks.geometry.dispose();
+			W.soloLinks.geometry = g;
+			W.soloLinks.material.resolution.set(this.#width, this.#height);
+			W.soloLinks.material.linewidth = S.linkWidth * this.#cssScale;
 		}
 		W.links.geometry.setDrawRange(0, n * 2);
 		W.links.geometry.attributes.position.needsUpdate = true;
@@ -542,9 +669,10 @@ export class ReplayScene {
 			if (c) G.mast.material.color.setRGB(...c);
 			else G.mast.material.color.copy(G.idle);
 			const act = active.get(G.g.id);
-			const shown = S.gateways === 'all' || (S.gateways === 'heard' ? G.g.total > 0 : !!c);
+			const solo = G.g.id === o.solo;
+			const shown = o.solo ? solo : S.gateways === 'all' || (S.gateways === 'heard' ? G.g.total > 0 : !!c);
 			G.mast.visible = shown;
-			G.label.visible = shown && o.labels && (!!act || (!!c && o.trail === 'all'));
+			G.label.visible = shown && o.labels && (solo || !!act || (!!c && o.trail === 'all'));
 			G.label.material.opacity = act ? 1 : 0.55;
 			const ra = act && last ? (t - last.t) / o.speed / 1000 : 99;
 			if (act && !o.reduceMotion && ra < 1.6) {
@@ -579,6 +707,7 @@ export class ReplayScene {
 	resize(w: number, h: number) {
 		if (!w || !h) return;
 		this.#height = h;
+		this.#width = w;
 		this.renderer.setSize(w, h, false);
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
@@ -598,7 +727,80 @@ export class ReplayScene {
 
 	/** Fly back to the framing of the whole flight. */
 	recenter() {
-		this.#flyTo(this.#home.target, this.#home.pos);
+		if (this.#flat) {
+			const t = this.#home.target.clone().setY(0), d = this.#home.pos.distanceTo(this.#home.target);
+			this.#flyTo(t, new THREE.Vector3(t.x, d, t.z + d * 1e-6));
+		} else this.#flyTo(this.#home.target, this.#home.pos);
+	}
+
+	/**
+	 * Flat 2D map: the camera looks straight down with north up and cannot tilt or turn. The caller
+	 * also rebuilds with a near-zero height exaggeration, so everything lies on the map plane and the
+	 * whole image has one ground scale.
+	 */
+	setFlat(on: boolean) {
+		if (on === this.#flat) return;
+		this.#flat = on;
+		this.#tween = null;
+		const c = this.controls;
+		c.enableRotate = !on;
+		c.minPolarAngle = 0;
+		c.maxPolarAngle = on ? 0 : Math.PI * 0.495;
+		if (on) {
+			const t = c.target.setY(0), d = this.camera.position.distanceTo(t);
+			this.camera.position.set(t.x, d, t.z + d * 1e-6);
+		} else this.recenter();
+		c.update();
+	}
+
+	/** Latitude/longitude on the map under a point of the canvas (NDC, -1..1), or null above the horizon. */
+	groundLatLon(ndcX: number, ndcY: number): [lat: number, lon: number] | null {
+		this.#ray.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+		const hit = this.#ray.ray.intersectPlane(this.#ground, new THREE.Vector3());
+		return hit && this.#proj ? this.#proj.inverse(hit.x, -hit.z) : null;
+	}
+
+	/** Bearing in degrees from an annotation's circle centre to a map point. */
+	static bearingDeg(a: { lat: number; lon: number }, lat: number, lon: number): number {
+		return ((bearing(a.lat, a.lon, lat, lon) * 180) / Math.PI + 360) % 360;
+	}
+
+	/**
+	 * Top-down view that frames every gateway currently shown (respecting solo and the gateway filter)
+	 * plus the flight track with 4 % padding on each side, for an image of the given aspect
+	 * (width / height). Without an aspect it uses the gateways' own, so the crop is tight on all sides,
+	 * and returns it.
+	 */
+	fitGateways(aspect?: number): number {
+		const W = this.#world, R = this.#replay;
+		if (!W || !R) return aspect ?? 1;
+		const b = new THREE.Box3();
+		for (const G of W.gw.values()) if (G.mast.visible) b.expandByPoint(G.base);
+		for (const p of R.track) b.expandByPoint(this.xyz(p.lat, p.lon, 0));
+		const c = b.getCenter(new THREE.Vector3()).setY(0), sz = b.getSize(new THREE.Vector3());
+		const a = aspect ?? Math.min(4, Math.max(0.5, sz.x / Math.max(sz.z, 1e-3)));
+		const tan = Math.tan((this.camera.fov * Math.PI) / 360), pad = 1 / (1 - 2 * 0.04);
+		const h = (Math.max(sz.z / 2, sz.x / 2 / a) * pad) / tan;
+		this.#tween = null;
+		this.controls.target.copy(c);
+		this.camera.position.set(c.x, h, c.z + h * 1e-6);
+		this.controls.update();
+		return a;
+	}
+
+	/**
+	 * The reception with the greatest ground distance in the whole flight: which uplink, which gateway,
+	 * and how far. Only gateways with a known location count.
+	 */
+	farthestReception(): { t: number; gw: string; km: number; sf: number | null; bearingDeg: number } | null {
+		const R = this.#replay;
+		let best: { t: number; gw: string; km: number; sf: number | null; bearingDeg: number } | null = null;
+		for (const u of R?.ups ?? []) for (const r of u.rx) {
+			const g = R!.gws.get(r.gw);
+			if (r.gd != null && g && (!best || r.gd > best.km))
+				best = { t: u.t, gw: r.gw, km: r.gd, sf: u.sf, bearingDeg: ReplayScene.bearingDeg({ lat: u.lat!, lon: u.lon! }, g.lat, g.lon) };
+		}
+		return best;
 	}
 
 	/** Look straight down at the current target from the current distance (map view; scale bar valid). */
@@ -624,13 +826,14 @@ export class ReplayScene {
 	 */
 	exportPng(w: number, h: number, scale: number, step: () => void): string {
 		const r = this.renderer, oldPR = r.getPixelRatio(), size = r.getSize(new THREE.Vector2());
-		const oldAspect = this.camera.aspect, oldH = this.#height;
+		const oldAspect = this.camera.aspect, oldH = this.#height, oldW = this.#width;
 		try {
 			r.setPixelRatio(1);
 			r.setSize(w, h, false);
 			this.camera.aspect = w / h;
 			this.camera.updateProjectionMatrix();
 			this.#height = h;
+			this.#width = w;
 			this.#cssScale = scale;
 			this.#rescaleLabels();
 			step();
@@ -649,6 +852,7 @@ export class ReplayScene {
 			const ctx = out.getContext('2d')!;
 			ctx.drawImage(r.domElement, 0, 0);
 			this.#drawLabels(ctx, labels, w, h, scale);
+			this.#drawAnnotations(ctx, w, h, scale);
 			if (this.isTopDown) this.#drawScaleBar(ctx, w, h, scale);
 			return out.toDataURL('image/png');
 		} finally {
@@ -657,6 +861,7 @@ export class ReplayScene {
 			this.camera.aspect = oldAspect;
 			this.camera.updateProjectionMatrix();
 			this.#height = oldH;
+			this.#width = oldW;
 			this.#cssScale = 1;
 			this.#rescaleLabels();
 		}
@@ -676,6 +881,31 @@ export class ReplayScene {
 			ctx.globalAlpha = lb.material.opacity;
 			ctx.textAlign = left ? 'left' : 'center';
 			ctx.fillText(text, ((v.x + 1) / 2) * w + (left ? 5 * scale * this.#labelScale : 0), ((1 - v.y) / 2) * h);
+		}
+		ctx.restore();
+	}
+
+	/** Circle labels. One whose point on the circle is outside the image is left out: in a figure it would sit off its circle. */
+	#drawAnnotations(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number) {
+		ctx.save();
+		// Boxed like on screen: solid background, dark border, bold text, so they read against map and links.
+		const k = scale * this.#labelScale, ink = cssVar('--ink') || '#000';
+		ctx.font = `700 ${13.5 * k}px ${labelFont}`;
+		ctx.textBaseline = 'middle';
+		ctx.textAlign = 'center';
+		for (const a of this.annotations) {
+			const bw = ctx.measureText(a.text).width + 14 * k, bh = 22 * k;
+			const { x, y, clamped } = screenPos(a.pos, this.camera, w, h, bw / 2, bh / 2);
+			if (clamped) continue;
+			ctx.beginPath();
+			ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, 4 * k);
+			ctx.fillStyle = cssVar('--panel') || '#fff';
+			ctx.fill();
+			ctx.lineWidth = 1.5 * k;
+			ctx.strokeStyle = ink;
+			ctx.stroke();
+			ctx.fillStyle = ink;
+			ctx.fillText(a.text, x, y + 0.5 * k);
 		}
 		ctx.restore();
 	}
@@ -777,4 +1007,16 @@ export class ReplayScene {
 			}
 		});
 	}
+}
+
+/**
+ * Screen position of a world point, clamped so a box of half-size (mx, my) stays inside w×h.
+ * `clamped` is true when the point itself is off screen (or behind the camera).
+ */
+export function screenPos(p: THREE.Vector3, cam: THREE.Camera, w: number, h: number, mx: number, my: number) {
+	const v = p.clone().project(cam);
+	let x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h;
+	if (v.z > 1) { x = w - x; y = h - y; } // behind the camera: mirror so clamping points the right way
+	const cx = Math.min(w - mx, Math.max(mx, x)), cy = Math.min(h - my, Math.max(my, y));
+	return { x: cx, y: cy, clamped: v.z > 1 || cx !== x || cy !== y };
 }

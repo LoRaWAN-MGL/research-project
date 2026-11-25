@@ -70,3 +70,9 @@ export function destination(lat: number, lon: number, brg: number, dKm: number):
 	const l2 = l1 + Math.atan2(Math.sin(brg) * Math.sin(a) * Math.cos(p1), Math.cos(a) - Math.sin(p1) * Math.sin(p2));
 	return [p2 / RAD, l2 / RAD];
 }
+
+/** Initial great-circle bearing from point 1 to point 2, radians clockwise from north. */
+export function bearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
+	const p1 = lat1 * RAD, p2 = lat2 * RAD, dl = (lon2 - lon1) * RAD;
+	return Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl));
+}

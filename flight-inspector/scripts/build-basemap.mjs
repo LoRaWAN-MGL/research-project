@@ -3,7 +3,8 @@
 //
 // Usage: node scripts/build-basemap.mjs
 // Writes static/basemap/north-europe.json:
-//   { bbox: [lon0, lat0, lon1, lat1], coast: [[lon, lat, lon, lat, ...], ...], borders: [...], lakes: [...],
+//   { bbox: [lon0, lat0, lon1, lat1], coast: [[lon, lat, lon, lat, ...], ...], borders: [...],
+//     land / lakeAreas: [[outerRing, holeRing, ...], ...] filled polygons (rings flat [lon, lat, ...]),
 //     cities: [[name, lon, lat, population], ...] }
 // Change BBOX if a flight (or the gateways it reaches) goes outside it.
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -13,8 +14,7 @@ import { fileURLToPath } from 'node:url';
 const BASE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
 const LAYERS = {
 	coast: 'ne_10m_coastline.geojson',
-	borders: 'ne_10m_admin_0_boundary_lines_land.geojson',
-	lakes: 'ne_10m_lakes.geojson'
+	borders: 'ne_10m_admin_0_boundary_lines_land.geojson'
 };
 // Covers the radio horizon of a balloon at ~35 km (~770 km) around Denmark: Brittany to the
 // Baltics, the Alps to central Norway/Sweden.
@@ -79,12 +79,66 @@ function clip(features, minPoints = 2) {
 	return out;
 }
 
+/** Sutherland–Hodgman: clip a closed ring (open list of [lon, lat]) to BBOX. Result may be empty. */
+function clipRing(ring) {
+	const edges = [
+		(p) => p[0] >= BBOX[0], (p) => p[0] <= BBOX[2], (p) => p[1] >= BBOX[1], (p) => p[1] <= BBOX[3]
+	];
+	const cut = [
+		(a, b) => [BBOX[0], a[1] + ((b[1] - a[1]) * (BBOX[0] - a[0])) / (b[0] - a[0])],
+		(a, b) => [BBOX[2], a[1] + ((b[1] - a[1]) * (BBOX[2] - a[0])) / (b[0] - a[0])],
+		(a, b) => [a[0] + ((b[0] - a[0]) * (BBOX[1] - a[1])) / (b[1] - a[1]), BBOX[1]],
+		(a, b) => [a[0] + ((b[0] - a[0]) * (BBOX[3] - a[1])) / (b[1] - a[1]), BBOX[3]]
+	];
+	let out = ring;
+	for (let e = 0; e < 4 && out.length; e++) {
+		const inp = out, inside = edges[e];
+		out = [];
+		for (let i = 0; i < inp.length; i++) {
+			const a = inp[(i + inp.length - 1) % inp.length], b = inp[i];
+			if (inside(b)) {
+				if (!inside(a)) out.push(cut[e](a, b));
+				out.push(b);
+			} else if (inside(a)) out.push(cut[e](a, b));
+		}
+	}
+	return out;
+}
+
+/** Filled areas: [[outer, hole, ...], ...], each ring flat [lon, lat, ...], clipped and simplified. */
+function polygons(features, minPoints = 4) {
+	const out = [];
+	for (const f of features) {
+		const g = f.geometry;
+		if (!g) continue;
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+		for (const poly of polys) {
+			const rings = [];
+			for (const ring of poly) {
+				const c = clipRing(ring.slice(0, -1));
+				if (c.length < 3) continue;
+				const sm = simplify([...c, c[0]], EPS).slice(0, -1);
+				if (sm.length >= minPoints) rings.push(sm.flatMap(([lon, lat]) => [+lon.toFixed(3), +lat.toFixed(3)]));
+				else if (!rings.length) break; // outer ring vanished: drop the polygon
+			}
+			if (rings.length) out.push(rings);
+		}
+	}
+	return out;
+}
+
 const result = { bbox: BBOX, source: 'Natural Earth 10m (public domain)' };
+for (const [key, file] of Object.entries({ land: 'ne_10m_land.geojson', lakeAreas: 'ne_10m_lakes.geojson' })) {
+	const res = await fetch(BASE + file);
+	if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+	result[key] = polygons((await res.json()).features, key === 'lakeAreas' ? MIN_LAKE_POINTS : 4);
+	console.log(`${key}: ${result[key].length} polygons, ${result[key].flat().reduce((n, r) => n + r.length / 2, 0)} points`);
+}
 for (const [key, file] of Object.entries(LAYERS)) {
 	const res = await fetch(BASE + file);
 	if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
 	const gj = await res.json();
-	result[key] = clip(gj.features, key === 'lakes' ? MIN_LAKE_POINTS : 2);
+	result[key] = clip(gj.features);
 	console.log(`${key}: ${result[key].length} polylines, ${result[key].reduce((n, l) => n + l.length / 2, 0)} points`);
 }
 // Population centres for map labels: [name, lon, lat, population], largest first.

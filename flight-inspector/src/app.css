@@ -2,7 +2,7 @@
    tokens at build time, so a theme change triggers a rebuild of both. */
 :root {
 	--bg: #eef3fa; --panel: #ffffff; --line: #cbd6e8; --ink: #15233f; --muted: #5a6a88; --accent: #b86e00; --accent-ink: #ffffff;
-	--scene-bg: #dce6f4; --scene-ground: #e9eff8; --scene-grid: #b9c7dd; --scene-coast: #6f86ab; --scene-border: #9a8fb3; --scene-lake: #8fb0d6;
+	--scene-bg: #dce6f4; --scene-sea: #dbe7f5; --scene-land: #f6f4ef; --scene-grid: #c3d0e3; --scene-coast: #7a90b3; --scene-border: #b3a6c9; --scene-lake: #8fb0d6;
 	--scene-path: #b86e00; --scene-shadow: #9aaacb; --scene-ascent: #3d6aa8; --scene-descent: #b55a2e; --gw-idle: #9aa7be;
 	--font: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--font-c: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
@@ -12,14 +12,14 @@
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']):not([data-theme='paper']) {
 		--bg: #101c33; --panel: #162744; --line: #2a3d63; --ink: #e6ecf7; --muted: #93a3c2; --accent: #ffb547; --accent-ink: #1b1300;
-		--scene-bg: #0f1a30; --scene-ground: #13213b; --scene-grid: #22365a; --scene-coast: #4f6c9c; --scene-border: #6b5f8a; --scene-lake: #2f5280;
+		--scene-bg: #0f1a30; --scene-sea: #0f1a30; --scene-land: #1a2a47; --scene-grid: #1f3152; --scene-coast: #4f6c9c; --scene-border: #6b5f8a; --scene-lake: #2f5280;
 		--scene-path: #ffb547; --scene-shadow: #2f4670; --scene-ascent: #7ea6d6; --scene-descent: #e0895c; --gw-idle: #4c5f82;
 		color-scheme: dark;
 	}
 }
 :root[data-theme='dark'] {
 	--bg: #101c33; --panel: #162744; --line: #2a3d63; --ink: #e6ecf7; --muted: #93a3c2; --accent: #ffb547; --accent-ink: #1b1300;
-	--scene-bg: #0f1a30; --scene-ground: #13213b; --scene-grid: #22365a; --scene-coast: #4f6c9c; --scene-border: #6b5f8a; --scene-lake: #2f5280;
+	--scene-bg: #0f1a30; --scene-sea: #0f1a30; --scene-land: #1a2a47; --scene-grid: #1f3152; --scene-coast: #4f6c9c; --scene-border: #6b5f8a; --scene-lake: #2f5280;
 	--scene-path: #ffb547; --scene-shadow: #2f4670; --scene-ascent: #7ea6d6; --scene-descent: #e0895c; --gw-idle: #4c5f82;
 	color-scheme: dark;
 }
@@ -27,7 +27,7 @@
    stay distinct for colour-blind readers and in greyscale (ascent dark blue, descent vermillion). */
 :root[data-theme='paper'] {
 	--bg: #ffffff; --panel: #ffffff; --line: #c8c8c8; --ink: #000000; --muted: #333333; --accent: #0072b2; --accent-ink: #ffffff;
-	--scene-bg: #ffffff; --scene-ground: #ffffff; --scene-grid: #d9d9d9; --scene-coast: #4d4d4d; --scene-border: #8c8c8c; --scene-lake: #7f9fbf;
+	--scene-bg: #ffffff; --scene-sea: #ffffff; --scene-land: #ececec; --scene-grid: #dcdcdc; --scene-coast: #4d4d4d; --scene-border: #a0a0a0; --scene-lake: #7f9fbf;
 	--scene-path: #000000; --scene-shadow: #999999; --scene-ascent: #0072b2; --scene-descent: #d55e00; --gw-idle: #a6a6a6;
 	--scene-font: 'Times New Roman', Times, 'Nimbus Roman', 'Liberation Serif', serif;
 	color-scheme: light;

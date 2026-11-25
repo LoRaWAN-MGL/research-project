@@ -3,12 +3,14 @@ export interface Basemap {
 	bbox: [number, number, number, number];
 	coast: number[][];
 	borders: number[][];
-	lakes: number[][];
+	/** Filled areas: polygons as [outer ring, hole rings...], each ring flat [lon, lat, ...]. */
+	land?: number[][][];
+	lakeAreas?: number[][][];
 	/** [name, lon, lat, population], largest first. */
 	cities?: [string, number, number, number][];
 }
 
-export const EMPTY_BASEMAP: Basemap = { bbox: [0, 0, 0, 0], coast: [], borders: [], lakes: [] };
+export const EMPTY_BASEMAP: Basemap = { bbox: [0, 0, 0, 0], coast: [], borders: [] };
 
 export async function loadBasemap(fetchFn: typeof fetch, url: string): Promise<Basemap> {
 	try {
