@@ -49,10 +49,33 @@
 
 	/** Save the current view as a print-ready PNG (IEEE column width at the given dpi). */
 	function exportFigure(widthIn: number, heightIn: number, dpi: number) {
-		if (!scene) return;
-		const url = scene.exportPng(Math.round(widthIn * dpi), Math.round(heightIn * dpi), dpi / 96, step);
+		const r = player.replay;
+		if (!scene || !r) return;
+		const S = player.settings;
+		// Figure-friendly overrides for this one image; the screen keeps its own settings and theme.
+		const ov = { ...S };
+		if (S.exportNoFill) ov.horizonOpacity = 0;
+		if (S.exportNoGrid) ov.showGrid = false;
+		if (S.exportLargeText) ov.labelScale = S.labelScale * 1.25;
+		const exportStep = () => scene!.update(player.t, {
+			colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: false,
+			cities: player.cities, horizon: player.horizon,
+			playing: false, speed: player.speed, reduceMotion: true, s: ov, solo: player.solo
+		});
+		const root = document.documentElement, theme = root.dataset.theme, exag = player.flat ? 0.001 : player.exag;
+		const paper = S.exportPaper && theme !== 'paper';
+		let url: string;
+		try {
+			if (paper) { root.dataset.theme = 'paper'; scene.build(r, exag, true); }
+			url = scene.exportPng(Math.round(widthIn * dpi), Math.round(heightIn * dpi), dpi / 96, exportStep, { legend: S.exportLegend });
+		} finally {
+			if (paper) {
+				if (theme) root.dataset.theme = theme; else delete root.dataset.theme;
+				scene.build(r, exag, true);
+			}
+		}
 		const a = document.createElement('a');
-		const r = player.replay, tt = r ? Math.round((player.t - r.t0) / 60_000) : 0;
+		const tt = Math.round((player.t - r.t0) / 60_000);
 		a.href = url;
 		a.download = `flight-T+${tt}min-${widthIn}in-${dpi}dpi.png`;
 		a.click();

@@ -107,6 +107,10 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
 - **Fit all gateways** (Settings → Figure export) looks straight down and frames every gateway currently shown
   (solo and the gateway filter apply) plus the track with 4 % padding. With aspect "Fit gateways (tight)" the
   image height follows their spread (capped at 9 in, the IEEE text block), so the crop is tight on all sides.
+- **Export applies** (Settings → Figure export) sets figure-friendly options for the PNG only, so the screen
+  stays as it is: Paper colours, no horizon fill, no lat/lon grid, a legend of what is drawn, larger text.
+  In exports, map labels that would overlap each other, an annotation, the legend or the scale bar are left
+  out, and the legend goes where it hides the least (gateways and a highlighted link count most).
 - **Show farthest reception** (Settings → Figure export) jumps to the reception with the greatest ground
   distance in the flight, solos its gateway with only that link drawn, and frames it. A soloed gateway's link is
   drawn thick ("Solo link width") and labelled with its ground distance at its midpoint.

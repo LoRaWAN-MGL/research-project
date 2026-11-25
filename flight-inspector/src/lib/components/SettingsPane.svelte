@@ -92,6 +92,12 @@
 			<button class="btn" type="button" onclick={showFarthest} title="Jump to the farthest reception of the flight and show only that link">Show farthest reception</button>
 			<button class="btn primary" type="button" onclick={() => { if (!aspect) fit(); onExport(width, width * hw, dpi); }}>Export PNG</button>
 		</div>
+		<p class="sub">Export applies (the screen stays as it is):</p>
+		<label class="row"><input type="checkbox" bind:checked={s.exportPaper} /> Paper colours (white, serif, print-safe)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.exportNoFill} /> No horizon fill (rings stay)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.exportNoGrid} /> No latitude/longitude grid</label>
+		<label class="row"><input type="checkbox" bind:checked={s.exportLegend} /> Legend of what is drawn</label>
+		<label class="row"><input type="checkbox" bind:checked={s.exportLargeText} /> Larger text (×1.25)</label>
 		{#if farthest}<p class="note"><b>{farthest}</b></p>{/if}
 		<p class="note">{px}. “Fit all gateways” frames every gateway currently shown (with solo or the gateway filter applied) and the track, straight down, with 4 % padding. With aspect “Fit gateways” the image height follows their spread, so the crop is tight on all sides (height capped at 9 in, the IEEE text block). Labels and icons keep their screen size in print (13 px ≈ 10 pt). A scale bar and north arrow are added in top-down view, the only view where one scale holds across the image.</p>
 	</section>
@@ -181,4 +187,5 @@
 	.seg button { flex: 1; border: none; background: transparent; padding: 5px 0; cursor: pointer; font-size: 13px; }
 	.seg button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 	.note { font-size: 12px; }
+	.sub { margin: 8px 0 2px; font-size: 12.5px; color: var(--muted); }
 </style>

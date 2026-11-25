@@ -48,6 +48,12 @@ export interface Settings {
 	annotate: boolean;
 	/** Where each circle label sits, as a bearing from the circle's centre in degrees (dragged by the user). */
 	annoBearing: Record<AnnotationId, number>;
+	/** Applied to PNG exports only; the view on screen is left as it is. */
+	exportPaper: boolean;
+	exportNoFill: boolean;
+	exportNoGrid: boolean;
+	exportLegend: boolean;
+	exportLargeText: boolean;
 }
 
 export type AnnotationId = 'horizon' | 'max' | 'reach';
@@ -56,7 +62,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	theme: 'system', cityMinPop: 50_000, cityZoom: true, labelScale: 1, iconScale: 1, showFlightLine: true, pathWidth: 2, showGroundTrack: true, trackWidth: 2, linkWidth: 2.5,
 	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonMax: true, gateways: 'all', recentMin: 5,
 	showCoast: true, showBorders: true, showLakes: true, showGrid: true,
-	annotate: true, annoBearing: { horizon: 45, max: 135, reach: 300 }
+	annotate: true, annoBearing: { horizon: 45, max: 135, reach: 300 },
+	exportPaper: true, exportNoFill: true, exportNoGrid: true, exportLegend: true, exportLargeText: false
 };
 const SETTINGS_KEY = 'flight-inspector:settings';
 
