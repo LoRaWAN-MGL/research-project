@@ -1,0 +1,90 @@
+// Build the basemap drawn under the flight: coastlines, national borders and large lakes from
+// Natural Earth (public domain), clipped to a bounding box and simplified.
+//
+// Usage: node scripts/build-basemap.mjs
+// Writes static/basemap/north-europe.json:
+//   { bbox: [lon0, lat0, lon1, lat1], coast: [[lon, lat, lon, lat, ...], ...], borders: [...], lakes: [...] }
+// Change BBOX if a flight (or the gateways it reaches) goes outside it.
+import { writeFile, mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BASE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
+const LAYERS = {
+	coast: 'ne_10m_coastline.geojson',
+	borders: 'ne_10m_admin_0_boundary_lines_land.geojson',
+	lakes: 'ne_10m_lakes.geojson'
+};
+// Netherlands to Poland, Alps to southern Norway/Sweden.
+const BBOX = [2, 46, 24, 61]; // lon0, lat0, lon1, lat1
+const EPS = 0.004; // simplification tolerance in degrees (~300-450 m)
+const MIN_LAKE_POINTS = 12; // drop tiny lakes after simplification
+const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../static/basemap/north-europe.json');
+
+const inBox = ([lon, lat]) => lon >= BBOX[0] && lon <= BBOX[2] && lat >= BBOX[1] && lat <= BBOX[3];
+
+/** Ramer–Douglas–Peucker, iterative so long coastlines can't overflow the stack. */
+function simplify(pts, eps) {
+	if (pts.length < 3) return pts;
+	const keep = new Uint8Array(pts.length);
+	keep[0] = keep[pts.length - 1] = 1;
+	const stack = [[0, pts.length - 1]];
+	while (stack.length) {
+		const [i0, i1] = stack.pop();
+		const [ax, ay] = pts[i0], [bx, by] = pts[i1];
+		const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+		let best = -1, bestD = 0;
+		for (let i = i0 + 1; i < i1; i++) {
+			const [px, py] = pts[i];
+			const d = len ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / len : Math.hypot(px - ax, py - ay);
+			if (d > bestD) { bestD = d; best = i; }
+		}
+		if (bestD > eps) { keep[best] = 1; stack.push([i0, best], [best, i1]); }
+	}
+	return pts.filter((_, i) => keep[i]);
+}
+
+/** All line strings of a feature: LineString, MultiLineString, and polygon rings. */
+function lines(geom) {
+	switch (geom.type) {
+		case 'LineString': return [geom.coordinates];
+		case 'MultiLineString':
+		case 'Polygon': return geom.coordinates;
+		case 'MultiPolygon': return geom.coordinates.flat();
+		default: return [];
+	}
+}
+
+/** Split each line where it leaves the box, simplify the pieces, flatten to [lon, lat, ...]. */
+function clip(features, minPoints = 2) {
+	const out = [];
+	for (const f of features) {
+		if (!f.geometry) continue;
+		for (const ln of lines(f.geometry)) {
+			let seg = [];
+			const flush = () => {
+				if (seg.length > 1) {
+					const s = simplify(seg, EPS);
+					if (s.length >= minPoints) out.push(s.flatMap(([lon, lat]) => [+lon.toFixed(3), +lat.toFixed(3)]));
+				}
+				seg = [];
+			};
+			for (const p of ln) (inBox(p) ? seg.push(p) : flush());
+			flush();
+		}
+	}
+	return out;
+}
+
+const result = { bbox: BBOX, source: 'Natural Earth 10m (public domain)' };
+for (const [key, file] of Object.entries(LAYERS)) {
+	const res = await fetch(BASE + file);
+	if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+	const gj = await res.json();
+	result[key] = clip(gj.features, key === 'lakes' ? MIN_LAKE_POINTS : 2);
+	console.log(`${key}: ${result[key].length} polylines, ${result[key].reduce((n, l) => n + l.length / 2, 0)} points`);
+}
+await mkdir(dirname(OUT), { recursive: true });
+const json = JSON.stringify(result);
+await writeFile(OUT, json);
+console.log(`${(json.length / 1024).toFixed(0)} KB -> ${OUT}`);
