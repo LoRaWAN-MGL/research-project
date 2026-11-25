@@ -1,0 +1,127 @@
+/**
+ * Playback state and the animation loop. Everything on screen is derived from `t`, so seeking,
+ * playing and stepping are the same operation. Components read the reactive fields; the 3D scene
+ * registers a frame callback instead, because it redraws every frame anyway.
+ */
+import { getContext, setContext } from 'svelte';
+import { upperBound } from './data/search';
+import type { Reception, Replay, Uplink } from './data/types';
+import type { ColorBy } from './style';
+
+export type Trail = 'latest' | 'recent' | 'all';
+/** Links stay visible this long in "recent" mode (flight time). */
+export const RECENT_MS = 5 * 60_000;
+/** The side panel only needs a few updates a second. */
+const PANEL_INTERVAL_MS = 250;
+
+export interface ActiveRx {
+	r: Reception;
+	sf: number | null;
+}
+
+export class Player {
+	replay = $state.raw<Replay | null>(null);
+	t = $state(0);
+	/** `t`, throttled to PANEL_INTERVAL_MS while playing. */
+	panelT = $state(0);
+	playing = $state(false);
+	speed = $state(60);
+	colorBy = $state<ColorBy>('rssi');
+	exag = $state(2);
+	trail = $state<Trail>('recent');
+	follow = $state(false);
+	labels = $state(true);
+	/** Bumped when the colour scheme changes; canvas views rebuild with the new tokens. */
+	themeVersion = $state(0);
+	readonly reduceMotion: boolean;
+
+	/** Number of uplinks at or before t. */
+	k = $derived(this.replay ? upperBound(this.replay.ups, this.t) : 0);
+	last = $derived<Uplink | null>(this.k && this.replay ? this.replay.ups[this.k - 1] : null);
+
+	#frameFns = new Set<(now: number) => void>();
+	#raf = 0;
+	#lastFrame = 0;
+	#lastPanel = 0;
+
+	constructor() {
+		this.reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	}
+
+	load(replay: Replay, autoplay = !this.reduceMotion) {
+		this.replay = replay;
+		this.seek(replay.t0 + 1);
+		this.playing = autoplay;
+	}
+
+	seek(t: number) {
+		const r = this.replay;
+		if (!r) return;
+		this.t = Math.min(r.t1, Math.max(r.t0, t));
+		this.panelT = this.t;
+	}
+
+	setPlaying(p: boolean) {
+		if (p && this.replay && this.t >= this.replay.t1) this.seek(this.replay.t0);
+		this.playing = p;
+	}
+
+	/** Jump to the next (+1) or previous (-1) uplink. */
+	step(dir: 1 | -1) {
+		const ups = this.replay?.ups;
+		if (!ups) return;
+		const i = dir > 0 ? this.k : this.k - 2;
+		if (i >= 0 && i < ups.length) {
+			this.playing = false;
+			this.seek(ups[i].t + 1);
+		}
+	}
+
+	/** Receptions of the latest uplink, by gateway id. */
+	activeAt(t: number): Map<string, ActiveRx> {
+		const out = new Map<string, ActiveRx>();
+		const ups = this.replay?.ups;
+		if (!ups) return out;
+		const k = upperBound(ups, t);
+		if (k) for (const r of ups[k - 1].rx) out.set(r.gw, { r, sf: ups[k - 1].sf });
+		return out;
+	}
+
+	onFrame(fn: (now: number) => void): () => void {
+		this.#frameFns.add(fn);
+		return () => this.#frameFns.delete(fn);
+	}
+
+	start() {
+		if (this.#raf) return;
+		const loop = (now: number) => {
+			this.#raf = requestAnimationFrame(loop);
+			const dt = this.#lastFrame ? Math.min(now - this.#lastFrame, 100) : 0;
+			this.#lastFrame = now;
+			const r = this.replay;
+			if (r && this.playing) {
+				const t = this.t + dt * this.speed;
+				if (t >= r.t1) {
+					this.t = r.t1;
+					this.playing = false;
+				} else this.t = t;
+				if (now - this.#lastPanel > PANEL_INTERVAL_MS || !this.playing) {
+					this.panelT = this.t;
+					this.#lastPanel = now;
+				}
+			}
+			for (const fn of this.#frameFns) fn(now);
+		};
+		this.#raf = requestAnimationFrame(loop);
+	}
+
+	stop() {
+		cancelAnimationFrame(this.#raf);
+		this.#raf = 0;
+		this.#lastFrame = 0;
+	}
+}
+
+const KEY = Symbol('player');
+export const setPlayer = (p: Player) => setContext(KEY, p);
+export const getPlayer = () => getContext<Player>(KEY);

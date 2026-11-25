@@ -1,0 +1,12 @@
+[
+	{
+		"id": "2026-10-28-odense",
+		"title": "Odense weather balloon",
+		"date": "2026-10-28",
+		"node": "t-beam-madsd",
+		"devEui": "70B3D57ED0079575",
+		"description": "Weather balloon from Odense. The node cycled SF7 to SF12 (SF = 7 + f_cnt mod 6).",
+		"note": "Track from the reference GPS. Launch and landing points are inferred. Gateways without a public location are counted but not drawn.",
+		"file": "2026-10-28-odense.json"
+	}
+]
