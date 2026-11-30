@@ -54,6 +54,7 @@ export interface Settings {
 	exportNoGrid: boolean;
 	exportLegend: boolean;
 	exportLargeText: boolean;
+	exportSmallMarkers: boolean;
 }
 
 export type AnnotationId = 'horizon' | 'max' | 'reach';
@@ -63,7 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonMax: true, gateways: 'all', recentMin: 5,
 	showCoast: true, showBorders: true, showLakes: true, showGrid: true,
 	annotate: true, annoBearing: { horizon: 45, max: 135, reach: 300 },
-	exportPaper: true, exportNoFill: true, exportNoGrid: true, exportLegend: true, exportLargeText: false
+	exportPaper: true, exportNoFill: true, exportNoGrid: true, exportLegend: true, exportLargeText: false, exportSmallMarkers: true
 };
 const SETTINGS_KEY = 'flight-inspector:settings';
 

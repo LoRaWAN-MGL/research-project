@@ -108,7 +108,12 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
   (solo and the gateway filter apply) plus the track with 4 % padding. With aspect "Fit gateways (tight)" the
   image height follows their spread (capped at 9 in, the IEEE text block), so the crop is tight on all sides.
 - **Export applies** (Settings → Figure export) sets figure-friendly options for the PNG only, so the screen
-  stays as it is: Paper colours, no horizon fill, no lat/lon grid, a legend of what is drawn, larger text.
+  stays as it is: Paper colours, no horizon fill, no lat/lon grid, a legend of what is drawn, larger text,
+  smaller markers. The default aspect "As on screen" exports exactly the view you see; other aspects contain
+  the screen's view (a narrower image widens the field of view instead of cropping), except a view framed by
+  "Fit all gateways", which is kept as fitted. The legend lists only layers that appear in the image. Looking
+  straight down (2D, top-down), gateways are drawn as dots and only the ground track is drawn, since the flight
+  line would lie on it.
   In exports, map labels that would overlap each other, an annotation, the legend or the scale bar are left
   out, and the legend goes where it hides the least (gateways and a highlighted link count most).
 - **Show farthest reception** (Settings → Figure export) jumps to the reception with the greatest ground

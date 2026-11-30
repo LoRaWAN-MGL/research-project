@@ -136,6 +136,8 @@ export class ReplayScene {
 	#tween: { t0: number; fromT: THREE.Vector3; fromP: THREE.Vector3; toT: THREE.Vector3; toP: THREE.Vector3 } | null = null;
 	/** Device pixels per CSS pixel for icon and label sizes; raised while exporting a print image. */
 	#cssScale = 1;
+	/** Image aspect the camera was framed for by fitGateways, until the user moves the camera. */
+	#framedFor: number | null = null;
 	#lastSettings: Settings | null = null;
 	#soloLinkCss = '#000';
 	#lastTi = 0;
@@ -170,6 +172,7 @@ export class ReplayScene {
 		this.controls = new MapControls(this.camera, canvas);
 		this.controls.screenSpacePanning = false;
 		this.controls.enableDamping = true;
+		this.controls.addEventListener('start', () => (this.#framedFor = null)); // the user moved the camera
 		this.controls.dampingFactor = 0.08;
 		this.controls.maxPolarAngle = Math.PI * 0.495;
 		canvas.addEventListener('webglcontextlost', this.#onLost);
@@ -527,7 +530,10 @@ export class ReplayScene {
 		for (const m of W.fatMats) m.resolution.set(this.#width, this.#height);
 		fullMat.linewidth = doneMat.linewidth = S.pathWidth * this.#cssScale;
 		trackMat.linewidth = S.trackWidth * this.#cssScale;
-		W.full.visible = W.done.visible = S.showFlightLine;
+		// Looking straight down (2D, top-down, fitted figures) the flight line lies on the ground track,
+		// so only the ground track is drawn there.
+		const down = this.camera.getWorldDirection(new THREE.Vector3()).y < -0.97;
+		W.full.visible = W.done.visible = S.showFlightLine && !this.#flat && !down;
 		W.shadow.visible = S.showGroundTrack;
 		const p = trackAt(R.track, t) ?? { lat: R.origin.lat0, lon: R.origin.lon0, alt: 0 };
 		const bp = this.xyz(p.lat, p.lon, p.alt);
@@ -691,7 +697,10 @@ export class ReplayScene {
 				G.pulse.scale.set(s, s, s);
 				G.pulse.material.color.setRGB(...metricRgb(o.colorBy, act.r, last!.sf));
 			} else G.pulse.material.opacity = 0;
-			G.mast.scale.setScalar(G.h * (act ? 1.35 : 1));
+			// Seen from straight above a cone is a smeared teardrop in perspective: draw it as a flat dot.
+			const k = G.h * (act ? 1.35 : 1);
+			if (down) G.mast.scale.set(k * 1.6, k * 0.02, k * 1.6);
+			else G.mast.scale.setScalar(k);
 		}
 
 		if (o.follow && !this.#tween) {
@@ -752,6 +761,7 @@ export class ReplayScene {
 		if (on === this.#flat) return;
 		this.#flat = on;
 		this.#tween = null;
+		this.#framedFor = null;
 		const c = this.controls;
 		c.enableRotate = !on;
 		c.minPolarAngle = 0;
@@ -795,6 +805,7 @@ export class ReplayScene {
 		this.controls.target.copy(c);
 		this.camera.position.set(c.x, h, c.z + h * 1e-6);
 		this.controls.update();
+		this.#framedFor = a;
 		return a;
 	}
 
@@ -820,6 +831,7 @@ export class ReplayScene {
 	}
 
 	#flyTo(toT: THREE.Vector3, toP: THREE.Vector3) {
+		this.#framedFor = null;
 		this.#tween = { t0: performance.now(), fromT: this.controls.target.clone(), fromP: this.camera.position.clone(), toT: toT.clone(), toP: toP.clone() };
 	}
 
@@ -836,11 +848,16 @@ export class ReplayScene {
 	 */
 	exportPng(w: number, h: number, scale: number, step: () => void, opts: { legend?: boolean } = {}): string {
 		const r = this.renderer, oldPR = r.getPixelRatio(), size = r.getSize(new THREE.Vector2());
-		const oldAspect = this.camera.aspect, oldH = this.#height, oldW = this.#width;
+		const oldAspect = this.camera.aspect, oldH = this.#height, oldW = this.#width, oldFov = this.camera.fov;
 		try {
 			r.setPixelRatio(1);
 			r.setSize(w, h, false);
-			this.camera.aspect = w / h;
+			// Contain what is on screen: an image narrower than the screen gets a wider field of view
+			// instead of cropping the sides. A view framed by "Fit all gateways" for this aspect is kept as is.
+			const a = w / h;
+			if (Math.abs((this.#framedFor ?? 0) - a) > 1e-3 && a < oldAspect)
+				this.camera.fov = (2 * Math.atan(Math.tan((oldFov * Math.PI) / 360) * (oldAspect / a)) * 180) / Math.PI;
+			this.camera.aspect = a;
 			this.camera.updateProjectionMatrix();
 			this.#height = h;
 			this.#width = w;
@@ -876,6 +893,7 @@ export class ReplayScene {
 			r.setPixelRatio(oldPR);
 			r.setSize(size.x, size.y, false);
 			this.camera.aspect = oldAspect;
+			this.camera.fov = oldFov;
 			this.camera.updateProjectionMatrix();
 			this.#height = oldH;
 			this.#width = oldW;
@@ -897,6 +915,7 @@ export class ReplayScene {
 			const tw = ctx.measureText(text).width;
 			const x = ((v.x + 1) / 2) * w + (left ? 5 * scale * this.#labelScale : 0), y = ((1 - v.y) / 2) * h;
 			const box: Box = [left ? x : x - tw / 2, y - fs / 2, left ? x + tw : x + tw / 2, y + fs / 2];
+			if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h) continue; // would be cut off at the edge
 			if (taken.some((b) => overlaps(b, box))) continue;
 			taken.push(box); // later labels (smaller towns, then gateways) give way to this one
 			ctx.fillStyle = color;
@@ -947,16 +966,21 @@ export class ReplayScene {
 		const W = this.#world!, S = this.#lastSettings!, k = scale * this.#labelScale;
 		const hex = (c: THREE.Color) => '#' + c.getHexString();
 		const items: Legend['items'] = [];
-		if (W.done.visible) items.push({ label: 'Flight line', color: hex(W.fatMats[1].color), width: S.pathWidth });
-		if (W.shadow.visible) {
+		const ti = this.#lastTi, n = this.#replay!.track.length;
+		const seg = (g: THREE.BufferGeometry, from: number, to: number) => this.#inFrame(g.attributes.instanceStart, from, to);
+		const ring = (o: THREE.Line) => o.visible && this.#inFrame(o.geometry.attributes.position, 0, CIRCLE_N);
+		if (W.done.visible && ti > 1 && seg(W.done.geometry, 0, ti - 1)) items.push({ label: 'Flight line', color: hex(W.fatMats[1].color), width: S.pathWidth });
+		if (W.full.visible && ti < n && seg(W.full.geometry, Math.max(0, ti - 1), n - 1))
+			items.push({ label: 'Flight line, still to fly', color: hex(W.fatMats[0].color), width: S.pathWidth, alpha: W.fatMats[0].opacity });
+		if (W.shadow.visible && ti > 1 && seg(W.shadow.geometry, 0, ti - 1)) {
 			const drawn = W.trends.slice(0, Math.max(0, this.#lastTi - 1)); // segments drawn so far
 			if (drawn.includes('up')) items.push({ label: 'Ground track, ascent', color: hex(W.trendCol.up), width: S.trackWidth, dash: true });
 			if (drawn.includes('down')) items.push({ label: 'Ground track, descent', color: hex(W.trendCol.down), width: S.trackWidth, dash: true });
 		}
 		if (W.soloLinks.visible) items.push({ label: 'Reception link', color: this.#soloLinkCss, width: S.linkWidth });
-		if (W.horizonRing.visible) items.push({ label: 'Radio horizon', color: hex(W.horizonRing.material.color), width: 1 });
-		if (W.horizonMax.visible) items.push({ label: 'Widest radio horizon', color: hex(W.horizonMax.material.color), width: 1, dash: true });
-		if (W.ring.visible) items.push({ label: 'Furthest gateway range', color: hex(W.ring.material.color), width: 1 });
+		if (ring(W.horizonRing)) items.push({ label: 'Radio horizon', color: hex(W.horizonRing.material.color), width: 1 });
+		if (ring(W.horizonMax)) items.push({ label: 'Widest radio horizon', color: hex(W.horizonMax.material.color), width: 1, dash: true });
+		if (ring(W.ring)) items.push({ label: 'Furthest gateway range', color: hex(W.ring.material.color), width: 1 });
 		if (!items.length) return null;
 		ctx.save();
 		ctx.font = `${12 * k}px ${labelFont}`;
@@ -999,13 +1023,26 @@ export class ReplayScene {
 		lg.items.forEach((it, i) => {
 			const y = y0 + lg.pad + lg.row * (i + 0.5), x = x0 + lg.pad;
 			ctx.strokeStyle = it.color;
+			ctx.globalAlpha = it.alpha ?? 1;
 			ctx.lineWidth = Math.max(1, it.width) * scale;
 			ctx.setLineDash(it.dash ? [8 * scale, 5 * scale] : []);
 			ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + lg.sw, y); ctx.stroke();
+			ctx.globalAlpha = 1;
 			ctx.fillStyle = cssVar('--ink') || '#000';
 			ctx.fillText(it.label, x + lg.sw + 8 * k, y);
 		});
 		ctx.restore();
+	}
+
+	/** Does any of the points from..to of this position attribute (sampled) land inside the image? */
+	#inFrame(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined, from: number, to: number): boolean {
+		if (!attr) return false;
+		const v = new THREE.Vector3(), step = Math.max(1, Math.floor((to - from) / 200));
+		for (let i = from; i <= Math.min(to, attr.count - 1); i += step) {
+			v.fromBufferAttribute(attr, i).project(this.camera);
+			if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) return true;
+		}
+		return false;
 	}
 
 	/** Scale bar (ground km, exact only in top-down view) and north arrow, bottom left. */
@@ -1020,7 +1057,7 @@ export class ReplayScene {
 	#drawScaleBar(ctx: CanvasRenderingContext2D, bar: ScaleBar, scale: number) {
 		const { km, len, x, y, box } = bar, ink = cssVar('--ink') || '#000';
 		ctx.save();
-		ctx.fillStyle = 'rgba(255,255,255,0.8)';
+		ctx.fillStyle = cssVar('--panel') || '#fff';
 		ctx.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
 		ctx.strokeStyle = ctx.fillStyle = ink;
 		ctx.lineWidth = 1.5 * scale;
@@ -1128,7 +1165,7 @@ export function screenPos(p: THREE.Vector3, cam: THREE.Camera, w: number, h: num
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 interface Legend {
-	items: { label: string; color: string; width: number; dash?: boolean }[];
+	items: { label: string; color: string; width: number; dash?: boolean; alpha?: number }[];
 	box: Box;
 	row: number;
 	pad: number;

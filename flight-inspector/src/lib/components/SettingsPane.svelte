@@ -7,7 +7,8 @@
 		onTopDown: () => void;
 		/** Frames all gateways; without an aspect it uses theirs and returns it (width / height). */
 		onFitGateways: (aspect?: number) => number;
-		onExport: (widthIn: number, heightIn: number, dpi: number) => void;
+		/** heightIn null: as on screen (the view's own aspect). */
+		onExport: (widthIn: number, heightIn: number | null, dpi: number) => void;
 		/** Jump to the farthest reception of the flight and show only it; returns a description. */
 		onFarthest: () => string;
 	} = $props();
@@ -21,15 +22,16 @@
 
 	// IEEE column widths: 3.5 in (single), 7.16 in (double). Height follows the chosen aspect.
 	let width = $state(3.5);
-	/** Height / width of the image; 0 = take it from the gateways' spread (set by "Fit all gateways"). */
-	let aspect = $state(0.75);
+	/** Height / width of the image; -1 = as on screen; 0 = from the gateways' spread (set by "Fit all gateways"). */
+	let aspect = $state(-1);
 	let fitAspect = $state(0.75);
 	let dpi = $state(300);
 	const hw = $derived(aspect || fitAspect);
-	const px = $derived(`${Math.round(width * dpi)} × ${Math.round(width * hw * dpi)} px`);
+	const px = $derived(aspect === -1 ? `${Math.round(width * dpi)} px wide, height as on screen` : `${Math.round(width * dpi)} × ${Math.round(width * hw * dpi)} px`);
 	/** Tallest figure that fits an IEEE page's text block. */
 	const MAX_HEIGHT_IN = 9;
 	function fit() {
+		if (aspect === -1) return onFitGateways(-1);
 		if (aspect) return onFitGateways(1 / aspect);
 		fitAspect = 1 / onFitGateways();
 		if (width * fitAspect > MAX_HEIGHT_IN) {
@@ -78,6 +80,7 @@
 		</label>
 		<label class="row">Aspect
 			<select class="mini" bind:value={aspect}>
+				<option value={-1}>As on screen</option>
 				<option value={0.75}>4 : 3</option><option value={0.5625}>16 : 9</option>
 				<option value={1}>1 : 1</option><option value={0.5}>2 : 1</option>
 				<option value={0}>Fit gateways (tight)</option>
@@ -90,7 +93,7 @@
 			<button class="btn" type="button" onclick={onTopDown}>Top-down view</button>
 			<button class="btn" type="button" onclick={fit} title="Frame every gateway shown, for this export size">Fit all gateways</button>
 			<button class="btn" type="button" onclick={showFarthest} title="Jump to the farthest reception of the flight and show only that link">Show farthest reception</button>
-			<button class="btn primary" type="button" onclick={() => { if (!aspect) fit(); onExport(width, width * hw, dpi); }}>Export PNG</button>
+			<button class="btn primary" type="button" onclick={() => { if (!aspect) fit(); onExport(width, aspect === -1 ? null : width * hw, dpi); }}>Export PNG</button>
 		</div>
 		<p class="sub">Export applies (the screen stays as it is):</p>
 		<label class="row"><input type="checkbox" bind:checked={s.exportPaper} /> Paper colours (white, serif, print-safe)</label>
@@ -98,6 +101,7 @@
 		<label class="row"><input type="checkbox" bind:checked={s.exportNoGrid} /> No latitude/longitude grid</label>
 		<label class="row"><input type="checkbox" bind:checked={s.exportLegend} /> Legend of what is drawn</label>
 		<label class="row"><input type="checkbox" bind:checked={s.exportLargeText} /> Larger text (×1.25)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.exportSmallMarkers} /> Smaller markers in print (×0.6)</label>
 		{#if farthest}<p class="note"><b>{farthest}</b></p>{/if}
 		<p class="note">{px}. “Fit all gateways” frames every gateway currently shown (with solo or the gateway filter applied) and the track, straight down, with 4 % padding. With aspect “Fit gateways” the image height follows their spread, so the crop is tight on all sides (height capped at 9 in, the IEEE text block). Labels and icons keep their screen size in print (13 px ≈ 10 pt). A scale bar and north arrow are added in top-down view, the only view where one scale holds across the image.</p>
 	</section>

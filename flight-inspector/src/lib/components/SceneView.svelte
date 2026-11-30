@@ -48,15 +48,18 @@
 	}
 
 	/** Save the current view as a print-ready PNG (IEEE column width at the given dpi). */
-	function exportFigure(widthIn: number, heightIn: number, dpi: number) {
+	function exportFigure(widthIn: number, heightIn: number | null, dpi: number) {
 		const r = player.replay;
 		if (!scene || !r) return;
+		// "as on screen": the view's own aspect, capped at a 9 in tall figure
+		heightIn ??= Math.min(9, (widthIn * stage.clientHeight) / stage.clientWidth);
 		const S = player.settings;
 		// Figure-friendly overrides for this one image; the screen keeps its own settings and theme.
 		const ov = { ...S };
 		if (S.exportNoFill) ov.horizonOpacity = 0;
 		if (S.exportNoGrid) ov.showGrid = false;
 		if (S.exportLargeText) ov.labelScale = S.labelScale * 1.25;
+		if (S.exportSmallMarkers) ov.iconScale = S.iconScale * 0.6;
 		const exportStep = () => scene!.update(player.t, {
 			colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: false,
 			cities: player.cities, horizon: player.horizon,
@@ -207,7 +210,7 @@
 		<div class="row"><label><input type="checkbox" bind:checked={player.settings.showFlightLine} /> Flight line</label>
 			<label><input type="checkbox" bind:checked={player.settings.showGroundTrack} /> Ground track</label></div>
 	</div>
-	{#if settingsOpen}<SettingsPane onClose={() => (settingsOpen = false)} onTopDown={() => scene?.topDown()} onFitGateways={(a) => scene?.fitGateways(a) ?? a ?? 1} onFarthest={showFarthest} onExport={exportFigure} />{/if}
+	{#if settingsOpen}<SettingsPane onClose={() => (settingsOpen = false)} onTopDown={() => scene?.topDown()} onFitGateways={(a) => scene?.fitGateways(a === -1 ? stage.clientWidth / stage.clientHeight : a) ?? a ?? 1} onFarthest={showFarthest} onExport={exportFigure} />{/if}
 	{#if lost}<button class="btn primary recenter" type="button" onclick={recenter} title="Back to the flight (C)">Re-centre on flight</button>{/if}
 	{#if note}<div class="note-flag">{note}</div>{/if}
 	{:else}
