@@ -23,11 +23,11 @@
 	--scene-path: #ffb547; --scene-shadow: #2f4670; --scene-ascent: #7ea6d6; --scene-descent: #e0895c; --gw-idle: #4c5f82;
 	color-scheme: dark;
 }
-/* Paper: for figures in print (IEEE style). White, black ink, serif text, and Okabe–Ito colours that
+/* Paper: for figures in print (IEEE style). White page, pale map, black ink, serif text, and Okabe–Ito colours that
    stay distinct for colour-blind readers and in greyscale (ascent dark blue, descent vermillion). */
 :root[data-theme='paper'] {
 	--bg: #ffffff; --panel: #ffffff; --line: #c8c8c8; --ink: #000000; --muted: #333333; --accent: #0072b2; --accent-ink: #ffffff;
-	--scene-bg: #ffffff; --scene-sea: #ffffff; --scene-land: #ececec; --scene-grid: #dcdcdc; --scene-coast: #4d4d4d; --scene-border: #a0a0a0; --scene-lake: #7f9fbf;
+	--scene-bg: #e9f0f6; --scene-sea: #e9f0f6; --scene-land: #f8f7f4; --scene-grid: #d5dde6; --scene-coast: #7d8b99; --scene-border: #aaa5b5; --scene-lake: #9cb6ce;
 	--scene-path: #000000; --scene-shadow: #999999; --scene-ascent: #0072b2; --scene-descent: #d55e00; --gw-idle: #a6a6a6;
 	--scene-font: 'Times New Roman', Times, 'Nimbus Roman', 'Liberation Serif', serif;
 	color-scheme: light;

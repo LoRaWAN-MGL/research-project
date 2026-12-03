@@ -17,8 +17,9 @@ import { segmentTrends, type Trend } from '#lib/data/trend.ts';
 import type { Gateway, Replay } from '#lib/data/types.ts';
 import { azimuthalEquidistant, bearing, destination, radioHorizonKm, type Projection } from '#lib/geo/projection.ts';
 import type { ActiveRx, AnnotationId, Settings, Trail } from '#lib/player.svelte.ts';
-import { cssVar, fmtAlt, fmtKm, metricRgb, sfRgb, valueRgb, type ColorBy, type Rgb } from '#lib/style.ts';
+import { cssVar, fmtAlt, fmtKm, metricRgb, minus, PRINT_PALETTE, RANGE, SCREEN_PALETTE, SFS, sfRgb, valueRgb, type ColorBy, type Rgb } from '#lib/style.ts';
 import type { Basemap } from './basemap';
+import { drawBalloon, drawLegend, drawMarker, drawPanel, drawScaleBar, layoutLegend, layoutScaleBar, overlaps, thickenLines, type Box, type LegendItem, type LegendLayout, type ScaleBar, type Theme } from './figure.ts';
 
 export interface ViewOptions {
 	colorBy: ColorBy;
@@ -33,6 +34,10 @@ export interface ViewOptions {
 	s: Settings;
 	/** Show only this gateway and its links. */
 	solo: string | null;
+	/** Pared down for a print figure: no path still to fly, and no reach ring around a single link. */
+	figure?: boolean;
+	/** One colour for every reception instead of colouring by signal. */
+	plain?: boolean;
 }
 
 /** Label on one of the circles, anchored at a bearing from the circle's centre. */
@@ -44,6 +49,13 @@ export interface Annotation {
 	lon: number;
 	/** Point on the circle where the label sits. */
 	pos: THREE.Vector3;
+	/** The circle's radius; unset for the link label, which has no circle. */
+	rKm?: number;
+}
+
+export interface FigureOptions {
+	/** Legend in a strip below the map (hides nothing), on the map where it covers least, or none. */
+	legend: 'below' | 'map' | 'none';
 }
 
 interface GwHandle {
@@ -94,6 +106,10 @@ interface World {
 
 /** Icon sizes in CSS pixels at icon scale 1; icons keep this size on screen at any zoom. */
 const MAST_PX = 20, BALLOON_PX = 7, PULSE_PX = 9;
+/** Dot diameters in CSS pixels. */
+const UPLINK_PX = 5, CITY_PX = 4;
+/** "Received", when signal colours are off: Okabe–Ito bluish green. */
+const PLAIN_RGB: Rgb = [0, 0.62, 0.451];
 
 /** With "fewer towns when zoomed out": smallest population labelled within maxDist flight spans. */
 const CITY_TIERS: [pop: number, maxDist: number][] = [[50_000, 1.8], [250_000, 4], [1_000_000, Infinity]];
@@ -112,11 +128,11 @@ function gwStateAt(g: Gateway, t: number) {
 }
 
 /** Colour of a gateway at time t: best value so far, or lowest SF that reached it. */
-export function gatewayRgb(g: Gateway, t: number, by: ColorBy): Rgb | null {
+export function gatewayRgb(g: Gateway, t: number, by: ColorBy, pal = SCREEN_PALETTE): Rgb | null {
 	const p = gwStateAt(g, t);
 	if (!p) return null;
-	if (by === 'sf') return sfRgb(p.sf);
-	return valueRgb(by, by === 'rssi' ? p.rssi : p.snr);
+	if (by === 'sf') return sfRgb(p.sf, pal);
+	return valueRgb(by, by === 'rssi' ? p.rssi : p.snr, pal);
 }
 
 export class ReplayScene {
@@ -141,6 +157,13 @@ export class ReplayScene {
 	#lastSettings: Settings | null = null;
 	#soloLinkCss = '#000';
 	#lastTi = 0;
+	#lastView: ViewOptions | null = null;
+	#lastT = 0;
+	/** Data colours; swapped for the print palette while exporting. Takes effect at the next build(). */
+	printPalette = false;
+	#pal = SCREEN_PALETTE;
+	/** Round point sprite, so uplink and city markers are dots rather than squares. */
+	#dotTex = dotTexture();
 	/** Segments of the highlighted (solo) links in the last update, for placing the legend clear of them. */
 	#soloSegs: [THREE.Vector3, THREE.Vector3][] = [];
 	#ndc = new THREE.Vector3();
@@ -198,6 +221,7 @@ export class ReplayScene {
 	build(replay: Replay, exag: number, keepCamera: boolean) {
 		this.#replay = replay;
 		this.#exag = exag;
+		this.#pal = this.printPalette ? PRINT_PALETTE : SCREEN_PALETTE;
 		this.#proj = azimuthalEquidistant(replay.origin.lat0, replay.origin.lon0);
 		if (this.#world) {
 			this.scene.remove(this.#world.group);
@@ -299,10 +323,11 @@ export class ReplayScene {
 		// faint, and drawn before coast and borders so it never reads as one of them
 		const gridLines = new THREE.LineSegments(lineGeom(gv), new THREE.LineBasicMaterial({ color: col('--scene-grid'), transparent: true, opacity: 0.6, depthWrite: false }));
 		gridLines.renderOrder = -1;
+		gridLines.userData.printWidth = 0.5;
 		group.add(gridLines); grid.push(gridLines);
 
 		// --- basemap layers, clipped to the ground plane
-		const layer = (lines: number[][], y: number, color: THREE.Color, opacity = 1) => {
+		const layer = (lines: number[][], y: number, color: THREE.Color, printWidth: number, opacity = 1) => {
 			const v: number[] = [];
 			for (const ln of lines) {
 				let prev: THREE.Vector3 | null = null, prevIn = false;
@@ -314,6 +339,7 @@ export class ReplayScene {
 			}
 			if (!v.length) return [];
 			const obj = new THREE.LineSegments(lineGeom(v), new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
+			obj.userData.printWidth = printWidth;
 			group.add(obj);
 			return [obj];
 		};
@@ -342,9 +368,9 @@ export class ReplayScene {
 		const lakeOutlines = (this.basemap.lakeAreas ?? []).flatMap((rings) => rings.map((r) => [...r, r[0], r[1]]));
 		const layers: World['layers'] = {
 			grid,
-			lakes: [fill(this.basemap.lakeAreas, 0.002, col('--scene-sea'), -1), ...layer(lakeOutlines, 0.008, col('--scene-lake'), 0.7)],
-			borders: layer(this.basemap.borders, 0.009, col('--scene-border'), 0.75),
-			coast: layer(this.basemap.coast, 0.01, col('--scene-coast'))
+			lakes: [fill(this.basemap.lakeAreas, 0.002, col('--scene-sea'), -1), ...layer(lakeOutlines, 0.008, col('--scene-lake'), 0.5, 0.7)],
+			borders: layer(this.basemap.borders, 0.009, col('--scene-border'), 0.7, 0.75),
+			coast: layer(this.basemap.coast, 0.01, col('--scene-coast'), 0.8)
 		};
 
 		// --- population centres: a dot and a label each; update() picks which are shown by zoom
@@ -358,11 +384,12 @@ export class ReplayScene {
 			label.center.set(-0.04, 0.5);
 			label.position.set(p.x, 0.02, p.z);
 			label.renderOrder = 8;
+			label.userData.dot = big ? CITY_PX * 1.25 : CITY_PX;
 			group.add(label); labels.push(label);
 			cities.push({ label, dot: cv.length / 3, pop });
 			cv.push(p.x, 0.012, p.z);
 		}
-		const cityDots = new THREE.Points(lineGeom(cv), new THREE.PointsMaterial({ color: new THREE.Color(cityCol), size: 4, sizeAttenuation: false }));
+		const cityDots = new THREE.Points(lineGeom(cv), new THREE.PointsMaterial({ color: new THREE.Color(cityCol), size: CITY_PX, sizeAttenuation: false, map: this.#dotTex, alphaTest: 0.5 }));
 		group.add(cityDots);
 
 		// --- radio horizon under the balloon: filled disc, its edge, and the widest edge so far
@@ -380,8 +407,9 @@ export class ReplayScene {
 		const horizon = new THREE.Mesh(discG,
 			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }));
 		const horizonRing = new THREE.Line(circle(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
-		const horizonMax = new THREE.Line(circle(), new THREE.LineDashedMaterial({ color: col('--scene-grid'), dashSize: 6, gapSize: 6, transparent: true, opacity: 0.9 }));
+		const horizonMax = new THREE.Line(circle(), new THREE.LineDashedMaterial({ color: col('--muted'), dashSize: 6, gapSize: 6, transparent: true, opacity: 0.9 }));
 		for (const o of [horizon, horizonRing, horizonMax]) o.frustumCulled = false;
+		horizonRing.userData.printWidth = 1.2;
 		group.add(horizon, horizonRing, horizonMax);
 
 		// --- flight path: faint full path, solid "flown so far" path, and its ground shadow
@@ -423,11 +451,11 @@ export class ReplayScene {
 		const uv: number[] = [], uc: number[] = [];
 		for (const u of replay.ups) {
 			const v = this.xyz(u.lat!, u.lon!, u.alt!);
-			uv.push(v.x, v.y, v.z); uc.push(...sfRgb(u.sf));
+			uv.push(v.x, v.y, v.z); uc.push(...sfRgb(u.sf, this.#pal));
 		}
 		const upG = lineGeom(uv);
 		upG.setAttribute('color', new THREE.Float32BufferAttribute(uc, 3));
-		const upPts = new THREE.Points(upG, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true }));
+		const upPts = new THREE.Points(upG, new THREE.PointsMaterial({ size: UPLINK_PX, sizeAttenuation: false, vertexColors: true, map: this.#dotTex, alphaTest: 0.5 }));
 		group.add(upPts);
 
 		// --- balloon, drop line to the ground, and reach ring (furthest gateway of the last uplink)
@@ -436,6 +464,7 @@ export class ReplayScene {
 			new THREE.LineDashedMaterial({ color: pathCol, dashSize: unit * 1.2, gapSize: unit * 1.2, transparent: true, opacity: 0.6 }));
 		const ring = new THREE.Line(circle(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
 		ring.frustumCulled = false;
+		ring.userData.printWidth = 1.2;
 		group.add(balloon, drop, ring);
 
 		// --- gateways
@@ -452,6 +481,7 @@ export class ReplayScene {
 			pulse.rotation.x = -Math.PI / 2;
 			pulse.position.set(p.x, 0.04, p.z);
 			const label = this.#makeLabel(g.id.replace(/@.*/, ''), labelCol, 12);
+			label.userData.gateway = true;
 			label.position.set(p.x, h * 1.4, p.z);
 			label.visible = false;
 			group.add(mast, pulse, label);
@@ -467,6 +497,7 @@ export class ReplayScene {
 		lg.setAttribute('rgba', new THREE.BufferAttribute(new Float32Array(maxSeg * 8), 4));
 		const links = new THREE.LineSegments(lg, this.#linkMat);
 		links.frustumCulled = false;
+		links.userData.printWidth = 0.6;
 		const pg = new THREE.BufferGeometry();
 		pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_PULSES * 3), 3));
 		pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_PULSES * 3), 3));
@@ -502,6 +533,8 @@ export class ReplayScene {
 		if (!W || !R) return active;
 		const S = o.s;
 		this.#lastSettings = S;
+		this.#lastView = o;
+		this.#lastT = t;
 		// Label culling and icon sizes project through the camera; its matrices are otherwise only
 		// refreshed at render time, which is too late right after the camera was moved (fit, export).
 		this.camera.updateMatrixWorld();
@@ -534,7 +567,21 @@ export class ReplayScene {
 		// so only the ground track is drawn there.
 		const down = this.camera.getWorldDirection(new THREE.Vector3()).y < -0.97;
 		W.full.visible = W.done.visible = S.showFlightLine && !this.#flat && !down;
+		if (o.figure) W.full.visible = false;
+		// In print the ground track carries the story, and its dashes clump between close GPS fixes: draw it solid.
+		if (W.fatMats[2].dashed === !!o.figure) {
+			W.fatMats[2].dashed = !o.figure;
+			W.fatMats[2].needsUpdate = true;
+		}
 		W.shadow.visible = S.showGroundTrack;
+		// Uplink dots belong to the flight line and go when it is switched off. Seen from above they move down
+		// onto the ground track, where perspective would otherwise shift them off it.
+		W.upPts.visible = S.showFlightLine && S.showUplinks;
+		W.upPts.scale.y = down ? 0.001 : 1;
+		W.upPts.position.y = down ? 0.025 : 0;
+		// point sizes are device pixels at pixel ratio 1, which is what exports render at
+		(W.upPts.material as THREE.PointsMaterial).size = UPLINK_PX * Math.min(1, S.iconScale) * this.#cssScale;
+		(W.cityDots.material as THREE.PointsMaterial).size = CITY_PX * this.#cssScale;
 		const p = trackAt(R.track, t) ?? { lat: R.origin.lat0, lon: R.origin.lon0, alt: 0 };
 		const bp = this.xyz(p.lat, p.lon, p.alt);
 		W.balloon.position.copy(bp);
@@ -546,7 +593,8 @@ export class ReplayScene {
 
 		// radio horizon: grows on the way up, shrinks on the way down
 		const hz = radioHorizonKm(p.alt, S.rxHeightM, S.kFactor);
-		W.horizon.visible = W.horizonRing.visible = o.horizon;
+		W.horizonRing.visible = o.horizon;
+		W.horizon.visible = o.horizon && S.horizonFill;
 		W.horizonMax.visible = o.horizon && S.horizonMax;
 		W.horizon.material.opacity = S.horizonOpacity;
 		if (o.horizon) {
@@ -569,7 +617,7 @@ export class ReplayScene {
 		const annos: Annotation[] = [];
 		const anno = (id: AnnotationId, text: string, lat: number, lon: number, rKm: number) => {
 			const [la, lo] = destination(lat, lon, (S.annoBearing[id] * Math.PI) / 180, rKm);
-			annos.push({ id, text, lat, lon, pos: this.xyz(la, lo, 0).setY(0.02) });
+			annos.push({ id, text, lat, lon, rKm, pos: this.xyz(la, lo, 0).setY(0.02) });
 		};
 		if (o.horizon && S.annotate) {
 			anno('horizon', `Radio horizon ${fmtKm(hz)}`, p.lat, p.lon, hz);
@@ -609,7 +657,8 @@ export class ReplayScene {
 		W.upPts.geometry.setDrawRange(0, k);
 		const last = k ? R.ups[k - 1] : null;
 
-		if (last?.maxGd) {
+		// around a single labelled link the reach ring only repeats the distance
+		if (last?.maxGd && !(o.figure && o.solo)) {
 			W.ring.visible = true;
 			// while soloing, the link label gives the distance instead, so the two don't compete
 			if (S.annotate && !o.solo) anno('reach', `Furthest gateway ${fmtKm(last.maxGd)}`, last.lat!, last.lon!, last.maxGd);
@@ -617,7 +666,7 @@ export class ReplayScene {
 				this.#geoCircle(W.ring.geometry, last.lat!, last.lon!, last.maxGd, 0.03, 0);
 				W.ring.userData.up = last;
 			}
-			W.ring.material.color.setRGB(...sfRgb(last.sf));
+			W.ring.material.color.setRGB(...(o.plain ? PLAIN_RGB : sfRgb(last.sf, this.#pal)));
 		} else W.ring.visible = false;
 		this.annotations = annos;
 
@@ -639,7 +688,7 @@ export class ReplayScene {
 			for (const r of u.rx) {
 				const G = W.gw.get(r.gw);
 				if (!G || n >= W.maxSeg || (o.solo && r.gw !== o.solo)) continue;
-				const c = metricRgb(o.colorBy, r, u.sf);
+				const c = o.plain ? PLAIN_RGB : metricRgb(o.colorBy, r, u.sf, this.#pal);
 				pos.set([up.x, up.y, up.z, G.pos.x, G.pos.y, G.pos.z], n * 6);
 				rgba.set([c[0], c[1], c[2], a, c[0], c[1], c[2], a * 0.75], n * 8);
 				n++;
@@ -681,7 +730,7 @@ export class ReplayScene {
 
 		// gateways: colour from history, enlarge and pulse when the latest uplink reached them
 		for (const G of W.gw.values()) {
-			const c = gatewayRgb(G.g, t, o.colorBy);
+			const heard = gatewayRgb(G.g, t, o.colorBy, this.#pal), c = heard && o.plain ? PLAIN_RGB : heard;
 			if (c) G.mast.material.color.setRGB(...c);
 			else G.mast.material.color.copy(G.idle);
 			const act = active.get(G.g.id);
@@ -695,7 +744,7 @@ export class ReplayScene {
 				const f = ra / 1.6, s = PULSE_PX * px * this.camera.position.distanceTo(G.base) * (1 + 3.5 * f);
 				G.pulse.material.opacity = 0.8 * (1 - f);
 				G.pulse.scale.set(s, s, s);
-				G.pulse.material.color.setRGB(...metricRgb(o.colorBy, act.r, last!.sf));
+				G.pulse.material.color.setRGB(...metricRgb(o.colorBy, act.r, last!.sf, this.#pal));
 			} else G.pulse.material.opacity = 0;
 			// Seen from straight above a cone is a smeared teardrop in perspective: draw it as a flat dot.
 			const k = G.h * (act ? 1.35 : 1);
@@ -842,20 +891,26 @@ export class ReplayScene {
 	}
 
 	/**
-	 * Render the current view to a PNG of w×h device pixels. `scale` is device pixels per CSS pixel,
-	 * so labels and icons keep their on-screen size in print (dpi / 96). `step` runs the frame update.
-	 * In top-down view a scale bar and north arrow are drawn on top.
+	 * Render the current view as a figure: a canvas w device pixels wide whose map area is h high, plus
+	 * the legend strip when it goes below. `scale` is device pixels per CSS pixel, and every size (text,
+	 * dots, icons, line widths) is multiplied by it. `step` runs the frame update. In top-down view a
+	 * scale bar and north arrow are drawn on top.
 	 */
-	exportPng(w: number, h: number, scale: number, step: () => void, opts: { legend?: boolean } = {}): string {
+	exportFigure(w: number, h: number, scale: number, step: () => void, opts: FigureOptions): HTMLCanvasElement {
 		const r = this.renderer, oldPR = r.getPixelRatio(), size = r.getSize(new THREE.Vector2());
 		const oldAspect = this.camera.aspect, oldH = this.#height, oldW = this.#width, oldFov = this.camera.fov;
+		let restoreLines = () => {};
 		try {
 			r.setPixelRatio(1);
 			r.setSize(w, h, false);
+			const gl = r.getContext();
+			// browsers silently shrink canvases beyond the GPU's limit, which would distort the figure
+			if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h)
+				throw new Error(`This browser can’t render ${w} × ${h} px. Choose a lower resolution.`);
 			// Contain what is on screen: an image narrower than the screen gets a wider field of view
 			// instead of cropping the sides. A view framed by "Fit all gateways" for this aspect is kept as is.
 			const a = w / h;
-			if (Math.abs((this.#framedFor ?? 0) - a) > 1e-3 && a < oldAspect)
+			if (Math.abs((this.#framedFor ?? 0) - a) > 0.01 && a < oldAspect)
 				this.camera.fov = (2 * Math.atan(Math.tan((oldFov * Math.PI) / 360) * (oldAspect / a)) * 180) / Math.PI;
 			this.camera.aspect = a;
 			this.camera.updateProjectionMatrix();
@@ -864,32 +919,65 @@ export class ReplayScene {
 			this.#cssScale = scale;
 			this.#rescaleLabels();
 			step();
+			const W = this.#world!, S = this.#lastSettings!;
 			// pulses are an animation cue, not data: keep them out of figures
-			if (this.#world) {
-				this.#world.pulses.geometry.setDrawRange(0, 0);
-				for (const G of this.#world.gw.values()) G.pulse.material.opacity = 0;
-			}
-			// labels are bitmaps that would blur at print resolution: hide them and draw real text instead
-			const labels = (this.#world?.labels ?? []).filter((lb) => lb.visible && lb.parent?.visible !== false);
+			W.pulses.geometry.setDrawRange(0, 0);
+			for (const G of W.gw.values()) G.pulse.material.opacity = 0;
+			// labels are bitmaps that would blur at print resolution, and city dots are only wanted beside a
+			// name that made it into the figure: hide both and draw them in 2D instead
+			const labels = W.labels.filter((lb) => lb.visible);
 			for (const lb of labels) lb.visible = false;
-			this.render();
+			const dots = W.cityDots.visible;
+			W.cityDots.visible = false;
+			const kmPerCssPx = (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(this.controls.target)) / (h / scale);
+			// Seen from above, gateways and the balloon are drawn in 2D too: crisp, rimmed, and on top of the links.
+			const down = this.camera.getWorldDirection(new THREE.Vector3()).y < -0.97;
+			const flatMarks = down ? [W.balloon, ...[...W.gw.values()].map((G) => G.mast)].filter((m) => m.visible) : [];
+			for (const m of flatMarks) m.visible = false;
+			restoreLines = thickenLines(W.group, { scale, width: w, height: h, kmPerCssPx, background: this.scene.background as THREE.Color });
+			r.render(this.scene, this.camera); // not this.render(): the controls must not move the camera now
+			restoreLines();
+			restoreLines = () => {};
 			for (const lb of labels) lb.visible = true;
+			for (const m of flatMarks) m.visible = true;
+			W.cityDots.visible = dots;
+
+			const k = scale * S.labelScale;
+			const theme: Theme = { font: labelFont, ink: cssVar('--ink') || '#000', panel: cssVar('--panel') || '#fff', line: cssVar('--line') || '#ccc' };
 			const out = document.createElement('canvas');
-			out.width = w; out.height = h;
+			const items = opts.legend === 'none' ? [] : this.#legendItems();
+			const below = opts.legend === 'below' && items.length ? layoutLegend(out.getContext('2d')!, items, w, k, theme) : null;
+			out.width = w;
+			out.height = h + (below ? Math.ceil(below.height) : 0);
 			const ctx = out.getContext('2d')!;
 			ctx.drawImage(r.domElement, 0, 0);
+
+			if (down) this.#drawMarkers(ctx, w, h, scale, flatMarks);
 			// Overlays first claim their space; map labels that would collide with them are left out.
-			const annos = this.#annotationBoxes(ctx, w, h, scale);
-			const bar = this.isTopDown ? this.#scaleBarBox(w, h, scale) : null;
-			const fixed: Box[] = [...annos.map((a) => a.box), ...(bar ? [bar.box] : [])];
-			const legend = opts.legend ? this.#legendBox(ctx, w, h, scale, fixed) : null;
-			const taken: Box[] = [...fixed, ...(legend ? [legend.box] : [])];
-			this.#drawLabels(ctx, labels, w, h, scale, taken);
-			this.#drawAnnotations(ctx, annos, scale);
-			if (legend) this.#drawLegend(ctx, legend, scale);
-			if (bar) this.#drawScaleBar(ctx, bar, scale);
-			return out.toDataURL('image/png');
+			const north = this.#northAngle();
+			const bar = this.isTopDown
+				? layoutScaleBar(w, h, (this.camera.position.y * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / h, k) : null;
+			const annos = this.#annotationBoxes(ctx, w, h, k, bar ? [bar.box] : []);
+			const fixed: Box[] = [...annos.map((n) => n.box), ...(bar ? [bar.box] : [])];
+			const onMap = opts.legend === 'map' && items.length ? layoutLegend(ctx, items, 0, k, theme) : null;
+			const legendBox = onMap ? this.#placeLegend(onMap, w, h, scale, fixed) : null;
+			this.#drawLabels(ctx, labels, w, h, scale, [...fixed, ...(legendBox ? [legendBox] : [])]);
+			this.#drawAnnotations(ctx, annos, scale, k, theme, S.annoBoxes);
+			if (onMap && legendBox) {
+				drawPanel(ctx, legendBox, scale, k, theme);
+				drawLegend(ctx, onMap, legendBox[0], legendBox[1], scale, k, theme);
+			}
+			if (bar) drawScaleBar(ctx, bar, north, scale, k, theme);
+			if (below) {
+				ctx.fillStyle = theme.panel;
+				ctx.fillRect(0, h, w, out.height - h);
+				ctx.fillStyle = theme.line;
+				ctx.fillRect(0, h, w, Math.max(1, scale * 0.75));
+				drawLegend(ctx, below, Math.max(0, (w - below.width) / 2), h, scale, k, theme);
+			}
+			return out;
 		} finally {
+			restoreLines();
 			r.setPixelRatio(oldPR);
 			r.setSize(size.x, size.y, false);
 			this.camera.aspect = oldAspect;
@@ -902,94 +990,172 @@ export class ReplayScene {
 		}
 	}
 
+	/** Gateway dots (unreached ones underneath, active ones on top) and the balloon, for a view from above. */
+	#drawMarkers(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number, visible: THREE.Mesh[]) {
+		const W = this.#world!, S = this.#lastSettings!, o = this.#lastView!, v = new THREE.Vector3();
+		const at = (p: THREE.Vector3): [number, number] => { v.copy(p).project(this.camera); return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]; };
+		const color = (m: THREE.Mesh) => '#' + (m.material as THREE.MeshBasicMaterial).color.getHexString();
+		const active = new Set<THREE.Mesh>();
+		const drawn = W.links.geometry.drawRange.count / 2, pos = W.links.geometry.attributes.position;
+		// the newest uplink's links are written last; their far ends are the active gateways
+		const newest = this.#replay!.ups[upperBound(this.#replay!.ups, this.#lastT) - 1];
+		for (const rx of drawn && pos ? newest?.rx ?? [] : []) { const G = W.gw.get(rx.gw); if (G) active.add(G.mast); }
+		const rank = (G: GwHandle) => (active.has(G.mast) ? 2 : gatewayRgb(G.g, this.#lastT, o.colorBy) ? 1 : 0);
+		const shown = [...W.gw.values()].filter((G) => visible.includes(G.mast)).sort((a, b) => rank(a) - rank(b));
+		const r = 4.5 * S.iconScale * scale;
+		for (const G of shown) drawMarker(ctx, ...at(G.base), rank(G) === 2 ? r * 1.3 : r, color(G.mast), scale);
+		if (visible.includes(W.balloon)) drawBalloon(ctx, ...at(W.balloon.position), 9 * S.iconScale * scale, color(W.balloon));
+	}
+
 	#drawLabels(ctx: CanvasRenderingContext2D, labels: THREE.Sprite[], w: number, h: number, scale: number, taken: Box[]) {
-		const v = new THREE.Vector3();
+		const v = new THREE.Vector3(), S = this.#lastSettings!;
+		const halo = cssVar('--scene-land') || '#fff';
+		// gateway names are the data, so they get their space before city names and graticule labels
+		const rank = (lb: THREE.Sprite) => (lb.userData.gateway ? 0 : 1);
 		ctx.save();
 		ctx.textBaseline = 'middle';
-		for (const lb of labels) {
+		ctx.lineJoin = 'round';
+		for (const lb of [...labels].sort((a, b) => rank(a) - rank(b))) {
 			v.copy(lb.getWorldPosition(v)).project(this.camera);
 			if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) continue;
-			const { text, color, px, weight } = lb.userData;
-			const left = lb.center.x < 0.3, fs = px * scale * this.#labelScale;
+			const { text, color, px, weight, dot } = lb.userData;
+			const left = lb.center.x < 0.3, fs = px * scale * S.labelScale;
 			ctx.font = `${weight} ${fs}px ${labelFont}`;
 			const tw = ctx.measureText(text).width;
-			const x = ((v.x + 1) / 2) * w + (left ? 5 * scale * this.#labelScale : 0), y = ((1 - v.y) / 2) * h;
-			const box: Box = [left ? x : x - tw / 2, y - fs / 2, left ? x + tw : x + tw / 2, y + fs / 2];
+			const ax = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h;
+			const r = dot ? (dot * scale) / 2 : 0;
+			const x = left ? ax + r + 2.5 * scale : ax;
+			const box: Box = [left ? ax - r : x - tw / 2, y - fs / 2, left ? x + tw : x + tw / 2, y + fs / 2];
 			if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h) continue; // would be cut off at the edge
 			if (taken.some((b) => overlaps(b, box))) continue;
-			taken.push(box); // later labels (smaller towns, then gateways) give way to this one
-			ctx.fillStyle = color;
+			taken.push(box); // later labels give way to this one
 			ctx.globalAlpha = lb.material.opacity;
 			ctx.textAlign = left ? 'left' : 'center';
+			// a halo in the background colour keeps names legible over links and coastlines
+			ctx.strokeStyle = halo;
+			ctx.lineWidth = 3 * scale;
+			ctx.strokeText(text, x, y);
+			ctx.fillStyle = color;
 			ctx.fillText(text, x, y);
+			if (dot) { ctx.beginPath(); ctx.arc(ax, y, r, 0, Math.PI * 2); ctx.fill(); }
 		}
 		ctx.restore();
 	}
 
-	/** Circle labels placed in the image. One whose point on the circle is outside the image is left out: in a figure it would sit off its circle. */
-	#annotationBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number) {
-		const k = scale * this.#labelScale, out: { text: string; x: number; y: number; box: Box }[] = [];
+	/**
+	 * Circle labels placed in the image. A figure crops differently from the screen, so a label whose
+	 * point falls outside slides along its circle to the nearest bearing that is inside; it is left out
+	 * only if the circle never enters the image.
+	 */
+	#annotationBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, k: number, avoid: Box[]) {
+		const S = this.#lastSettings!, out: AnnoBox[] = [];
 		ctx.save();
-		ctx.font = `700 ${13.5 * k}px ${labelFont}`;
+		ctx.font = `600 ${12 * k}px ${labelFont}`;
 		for (const a of this.annotations) {
-			const bw = ctx.measureText(a.text).width + 14 * k, bh = 22 * k;
-			const { x, y, clamped } = screenPos(a.pos, this.camera, w, h, bw / 2, bh / 2);
-			if (!clamped) out.push({ text: a.text, x, y, box: [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2] });
+			const bw = ctx.measureText(a.text).width + 12 * k, bh = 20 * k;
+			const offsets = a.id === 'link' ? [0] : Array.from({ length: 72 }, (_, i) => (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 5);
+			for (const off of offsets) {
+				let pos = a.pos;
+				if (off && a.id !== 'link') {
+					const [la, lo] = destination(a.lat, a.lon, ((S.annoBearing[a.id] + off) * Math.PI) / 180, a.rKm!);
+					pos = this.xyz(la, lo, 0).setY(0.02);
+				}
+				const { x, y, clamped } = screenPos(pos, this.camera, w, h, bw / 2 + 4 * k, bh / 2 + 4 * k);
+				const box: Box = [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2];
+				if (clamped || [...avoid, ...out.map((n) => n.box)].some((b) => overlaps(b, box))) continue;
+				out.push({ text: a.text, x, y, box });
+				break;
+			}
 		}
 		ctx.restore();
 		return out;
 	}
 
-	/** Boxed like on screen: solid background, dark border, bold text, so they read against map and links. */
-	#drawAnnotations(ctx: CanvasRenderingContext2D, annos: { text: string; x: number; y: number; box: Box }[], scale: number) {
-		const k = scale * this.#labelScale, ink = cssVar('--ink') || '#000';
+	/** Either boxed (background and border) or bare text with a thin halo. */
+	#drawAnnotations(ctx: CanvasRenderingContext2D, annos: AnnoBox[], scale: number, k: number, t: Theme, boxed: boolean) {
 		ctx.save();
-		ctx.font = `700 ${13.5 * k}px ${labelFont}`;
+		ctx.font = `600 ${12 * k}px ${labelFont}`;
 		ctx.textBaseline = 'middle';
 		ctx.textAlign = 'center';
+		ctx.lineJoin = 'round';
 		for (const { text, x, y, box } of annos) {
-			ctx.beginPath();
-			ctx.roundRect(box[0], box[1], box[2] - box[0], box[3] - box[1], 4 * k);
-			ctx.fillStyle = cssVar('--panel') || '#fff';
-			ctx.fill();
-			ctx.lineWidth = 1.5 * k;
-			ctx.strokeStyle = ink;
-			ctx.stroke();
-			ctx.fillStyle = ink;
+			if (boxed) {
+				ctx.beginPath();
+				ctx.roundRect(box[0], box[1], box[2] - box[0], box[3] - box[1], 4 * k);
+				ctx.fillStyle = t.panel;
+				ctx.fill();
+				ctx.lineWidth = scale;
+				ctx.strokeStyle = cssVar('--muted') || t.ink;
+				ctx.stroke();
+			} else {
+				ctx.lineWidth = 3 * scale;
+				ctx.strokeStyle = cssVar('--scene-land') || '#fff';
+				ctx.strokeText(text, x, y + 0.5 * k);
+			}
+			ctx.fillStyle = t.ink;
 			ctx.fillText(text, x, y + 0.5 * k);
 		}
 		ctx.restore();
 	}
 
-	/** What the figure shows, for its legend: only layers that are actually drawn. */
-	#legendBox(ctx: CanvasRenderingContext2D, w: number, h: number, scale: number, avoid: Box[]): Legend | null {
-		const W = this.#world!, S = this.#lastSettings!, k = scale * this.#labelScale;
+	/** What the figure shows, for its legend: only things that are actually drawn inside it. */
+	#legendItems(): LegendItem[] {
+		const W = this.#world!, S = this.#lastSettings!, o = this.#lastView!, R = this.#replay!;
 		const hex = (c: THREE.Color) => '#' + c.getHexString();
-		const items: Legend['items'] = [];
-		const ti = this.#lastTi, n = this.#replay!.track.length;
+		const items: LegendItem[] = [];
+		const ti = this.#lastTi, n = R.track.length;
 		const seg = (g: THREE.BufferGeometry, from: number, to: number) => this.#inFrame(g.attributes.instanceStart, from, to);
-		const ring = (o: THREE.Line) => o.visible && this.#inFrame(o.geometry.attributes.position, 0, CIRCLE_N);
-		if (W.done.visible && ti > 1 && seg(W.done.geometry, 0, ti - 1)) items.push({ label: 'Flight line', color: hex(W.fatMats[1].color), width: S.pathWidth });
-		if (W.full.visible && ti < n && seg(W.full.geometry, Math.max(0, ti - 1), n - 1))
-			items.push({ label: 'Flight line, still to fly', color: hex(W.fatMats[0].color), width: S.pathWidth, alpha: W.fatMats[0].opacity });
-		if (W.shadow.visible && ti > 1 && seg(W.shadow.geometry, 0, ti - 1)) {
-			const drawn = W.trends.slice(0, Math.max(0, this.#lastTi - 1)); // segments drawn so far
-			if (drawn.includes('up')) items.push({ label: 'Ground track, ascent', color: hex(W.trendCol.up), width: S.trackWidth, dash: true });
-			if (drawn.includes('down')) items.push({ label: 'Ground track, descent', color: hex(W.trendCol.down), width: S.trackWidth, dash: true });
+		const ring = (l: THREE.Line) => l.visible && this.#inFrame(l.geometry.attributes.position, 0, CIRCLE_N);
+
+		// colour key for gateways, links and uplink dots
+		const gateways = [...W.gw.values()].filter((G) => G.mast.visible && this.#onScreen(G.base));
+		const heard = gateways.filter((G) => gatewayRgb(G.g, this.#lastT, o.colorBy));
+		const linked = W.links.geometry.drawRange.count > 0;
+		const dots = W.upPts.visible && W.upPts.geometry.drawRange.count > 0;
+		const what = [heard.length && 'gateways', linked && 'links'].filter(Boolean) as string[];
+		const sfEntries = SFS.map((sf): [string, string] => [`${sf}`, this.#pal.sf[sf]]);
+		if (o.plain) {
+			const green = '#' + new THREE.Color(...PLAIN_RGB).getHexString();
+			if (heard.length) items.push({ kind: this.isTopDown || this.#flat ? 'dot' : 'mast', label: 'Gateway reached', color: green });
+			if (linked && !W.soloLinks.visible) items.push({ kind: 'line', label: 'Reception link', color: green, width: 1 });
+			if (dots) items.push({ kind: 'swatches', label: 'Uplink SF', entries: sfEntries });
+		} else if (o.colorBy === 'sf') {
+			if (dots) what.push('uplinks');
+			if (what.length) items.push({ kind: 'swatches', label: 'SF', entries: sfEntries });
+		} else {
+			if (what.length) {
+				const [lo, hi] = RANGE[o.colorBy], unit = o.colorBy === 'rssi' ? 'dBm' : 'dB';
+				items.push({ kind: 'ramp', label: o.colorBy.toUpperCase(), colors: this.#pal.ramp, min: `≤ ${minus(lo)}`, max: `≥ ${minus(hi)} ${unit}` });
+			}
+			if (dots) items.push({ kind: 'swatches', label: 'Uplink SF', entries: sfEntries });
 		}
-		if (W.soloLinks.visible) items.push({ label: 'Reception link', color: this.#soloLinkCss, width: S.linkWidth });
-		if (ring(W.horizonRing)) items.push({ label: 'Radio horizon', color: hex(W.horizonRing.material.color), width: 1 });
-		if (ring(W.horizonMax)) items.push({ label: 'Widest radio horizon', color: hex(W.horizonMax.material.color), width: 1, dash: true });
-		if (ring(W.ring)) items.push({ label: 'Furthest gateway range', color: hex(W.ring.material.color), width: 1 });
-		if (!items.length) return null;
-		ctx.save();
-		ctx.font = `${12 * k}px ${labelFont}`;
-		const tw = Math.max(...items.map((i) => ctx.measureText(i.label).width));
-		ctx.restore();
-		const row = 19 * k, pad = 8 * k, sw = 30 * k, m = 12 * scale;
-		const bw = pad * 2 + sw + 8 * k + tw, bh = pad * 2 + row * items.length;
-		// Put it where it hides the least (corners and edge midpoints). Weights: a track point 1, a gateway 50,
-		// a point on a highlighted reception link 20, an annotation or the scale bar 10 000.
+		if (heard.length < gateways.length) items.push({ kind: this.isTopDown || this.#flat ? 'dot' : 'mast', label: 'Gateway not reached', color: hex(gateways[0].idle) });
+		if (this.#onScreen(W.balloon.position)) items.push({ kind: this.isTopDown || this.#flat ? 'balloon' : 'dot', label: 'Balloon', color: hex((W.balloon.material as THREE.MeshBasicMaterial).color) });
+
+		const line = (label: string, color: string, width: number, extra: { dash?: boolean; alpha?: number } = {}) =>
+			items.push({ kind: 'line', label, color, width, ...extra });
+		if (W.done.visible && ti > 1 && seg(W.done.geometry, 0, ti - 1)) line('Flight line', hex(W.fatMats[1].color), S.pathWidth);
+		if (W.full.visible && ti < n && seg(W.full.geometry, Math.max(0, ti - 1), n - 1))
+			line('Still to fly', hex(W.fatMats[0].color), S.pathWidth, { alpha: W.fatMats[0].opacity });
+		if (W.shadow.visible && ti > 1 && seg(W.shadow.geometry, 0, ti - 1)) {
+			const drawn = new Set(W.trends.slice(0, ti - 1)); // segments drawn so far
+			if (drawn.has('up')) line('Ground track, ascent', hex(W.trendCol.up), S.trackWidth, { dash: !o.figure });
+			if (drawn.has('down')) line('Ground track, descent', hex(W.trendCol.down), S.trackWidth, { dash: !o.figure });
+		}
+		if (W.soloLinks.visible) line('Reception link', this.#soloLinkCss, S.linkWidth);
+		if (ring(W.horizonRing)) line('Radio horizon', hex(W.horizonRing.material.color), 1.2);
+		if (ring(W.horizonMax)) line('Widest radio horizon', hex(W.horizonMax.material.color), 1, { dash: true });
+		if (ring(W.ring)) line('Furthest gateway range', hex(W.ring.material.color), 1.2);
+		// in a tilted view the reader must be told that heights are not to scale
+		if (!this.isTopDown && !this.#flat && this.#exag !== 1) items.push({ kind: 'text', label: `Heights exaggerated ×${this.#exag}` });
+		return items;
+	}
+
+	/** Where on the map the legend hides the least (corners and edges). */
+	#placeLegend(lg: LegendLayout, w: number, h: number, scale: number, avoid: Box[]): Box {
+		const W = this.#world!, { width: bw, height: bh } = lg, m = 10 * scale;
+		// Weights: a track point 1, a gateway 50, a point on a highlighted reception link 20,
+		// an annotation or the scale bar 10 000.
 		const pts: [number, number, number][] = [];
 		const toPx = (v: THREE.Vector3, wt: number) => { const n = v.clone().project(this.camera); pts.push([((n.x + 1) / 2) * w, ((1 - n.y) / 2) * h, wt]); };
 		for (const p of this.#replay!.track) toPx(this.xyz(p.lat, p.lon, 0), 1);
@@ -1004,34 +1170,12 @@ export class ReplayScene {
 		const cornerDist = (b: Box) => Math.min(b[1] - m, h - m - b[3]) / h + (b[0] === xs[1] ? 0.5 : 0);
 		const cost = (b: Box) => pts.reduce((c, [x, y, wt]) => (x > b[0] && x < b[2] && y > b[1] && y < b[3] ? c + wt : c), 0) +
 			10_000 * avoid.filter((a) => overlaps(a, b)).length + cornerDist(b);
-		const box = spots.reduce((best, c) => (cost(c) < cost(best) ? c : best));
-		return { items, box, row, pad, sw };
+		return spots.reduce((best, c) => (cost(c) < cost(best) ? c : best));
 	}
 
-	#drawLegend(ctx: CanvasRenderingContext2D, lg: Legend, scale: number) {
-		const k = scale * this.#labelScale, [x0, y0, x1, y1] = lg.box;
-		ctx.save();
-		ctx.fillStyle = cssVar('--panel') || '#fff';
-		ctx.strokeStyle = cssVar('--line') || '#ccc';
-		ctx.lineWidth = 1 * scale;
-		ctx.beginPath();
-		ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 4 * k);
-		ctx.fill();
-		ctx.stroke();
-		ctx.font = `${12 * k}px ${labelFont}`;
-		ctx.textBaseline = 'middle';
-		lg.items.forEach((it, i) => {
-			const y = y0 + lg.pad + lg.row * (i + 0.5), x = x0 + lg.pad;
-			ctx.strokeStyle = it.color;
-			ctx.globalAlpha = it.alpha ?? 1;
-			ctx.lineWidth = Math.max(1, it.width) * scale;
-			ctx.setLineDash(it.dash ? [8 * scale, 5 * scale] : []);
-			ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + lg.sw, y); ctx.stroke();
-			ctx.globalAlpha = 1;
-			ctx.fillStyle = cssVar('--ink') || '#000';
-			ctx.fillText(it.label, x + lg.sw + 8 * k, y);
-		});
-		ctx.restore();
+	#onScreen(p: THREE.Vector3): boolean {
+		const v = this.#ndc.copy(p).project(this.camera);
+		return v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
 	}
 
 	/** Does any of the points from..to of this position attribute (sampled) land inside the image? */
@@ -1039,47 +1183,16 @@ export class ReplayScene {
 		if (!attr) return false;
 		const v = new THREE.Vector3(), step = Math.max(1, Math.floor((to - from) / 200));
 		for (let i = from; i <= Math.min(to, attr.count - 1); i += step) {
-			v.fromBufferAttribute(attr, i).project(this.camera);
-			if (v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1) return true;
+			v.fromBufferAttribute(attr, i);
+			if (this.#onScreen(v)) return true;
 		}
 		return false;
 	}
 
-	/** Scale bar (ground km, exact only in top-down view) and north arrow, bottom left. */
-	#scaleBarBox(w: number, h: number, scale: number): ScaleBar {
-		const kmPerPx = (this.camera.position.y * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
-		const target = (w * 0.2) * kmPerPx, p10 = 10 ** Math.floor(Math.log10(target));
-		const km = [5, 2, 1].map((m) => m * p10).find((v) => v <= target) ?? p10;
-		const len = km / kmPerPx, x = 16 * scale, y = h - 16 * scale;
-		return { km, len, x, y, box: [x - 6 * scale, y - 44 * scale, x + len + 46 * scale, y + 6 * scale] };
-	}
-
-	#drawScaleBar(ctx: CanvasRenderingContext2D, bar: ScaleBar, scale: number) {
-		const { km, len, x, y, box } = bar, ink = cssVar('--ink') || '#000';
-		ctx.save();
-		ctx.fillStyle = cssVar('--panel') || '#fff';
-		ctx.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
-		ctx.strokeStyle = ctx.fillStyle = ink;
-		ctx.lineWidth = 1.5 * scale;
-		ctx.beginPath();
-		ctx.moveTo(x, y - 8 * scale); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 8 * scale);
-		ctx.stroke();
-		ctx.font = `${12 * scale}px ${labelFont}`;
-		ctx.textBaseline = 'bottom';
-		ctx.fillText(`${km} km`, x, y - 10 * scale);
-		// north arrow: direction of scene -z on screen
+	/** Screen angle of north (scene -z), radians clockwise from up. */
+	#northAngle(): number {
 		const a = this.controls.target.clone().project(this.camera), b = this.controls.target.clone().add(new THREE.Vector3(0, 0, -1)).project(this.camera);
-		const ang = Math.atan2(-(b.y - a.y), b.x - a.x);
-		const cx = x + len + 26 * scale, cy = y - 18 * scale, L = 14 * scale;
-		ctx.translate(cx, cy);
-		ctx.rotate(ang + Math.PI / 2);
-		ctx.beginPath();
-		ctx.moveTo(0, -L); ctx.lineTo(L * 0.45, L * 0.6); ctx.lineTo(0, L * 0.25); ctx.lineTo(-L * 0.45, L * 0.6); ctx.closePath();
-		ctx.fill();
-		ctx.rotate(-(ang + Math.PI / 2));
-		ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-		ctx.fillText('N', 0, L * 0.7);
-		ctx.restore();
+		return Math.atan2((b.x - a.x) * this.camera.aspect, b.y - a.y);
 	}
 
 	/** True when the balloon is off screen or the camera has wandered far from the flight. */
@@ -1105,6 +1218,7 @@ export class ReplayScene {
 		this.canvas.removeEventListener('webglcontextrestored', this.#onRestored);
 		if (this.#world) this.#dispose(this.#world.group);
 		this.#linkMat.dispose();
+		this.#dotTex.dispose();
 		this.controls.dispose();
 		this.renderer.dispose();
 	}
@@ -1142,7 +1256,8 @@ export class ReplayScene {
 			m.geometry?.dispose();
 			const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
 			for (const mat of mats) {
-				(mat as THREE.SpriteMaterial).map?.dispose();
+				const map = (mat as THREE.SpriteMaterial).map;
+				if (map !== this.#dotTex) map?.dispose();
 				if (mat !== this.#linkMat) mat.dispose();
 			}
 		});
@@ -1161,14 +1276,15 @@ export function screenPos(p: THREE.Vector3, cam: THREE.Camera, w: number, h: num
 	return { x: cx, y: cy, clamped: v.z > 1 || cx !== x || cy !== y };
 }
 
-/** Axis-aligned box in image pixels: [x0, y0, x1, y1]. */
-type Box = [number, number, number, number];
-const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-interface Legend {
-	items: { label: string; color: string; width: number; dash?: boolean; alpha?: number }[];
-	box: Box;
-	row: number;
-	pad: number;
-	sw: number;
+interface AnnoBox { text: string; x: number; y: number; box: Box }
+
+function dotTexture(): THREE.CanvasTexture {
+	const c = document.createElement('canvas');
+	c.width = c.height = 64;
+	const ctx = c.getContext('2d')!;
+	ctx.fillStyle = '#fff';
+	ctx.beginPath();
+	ctx.arc(32, 32, 31, 0, Math.PI * 2);
+	ctx.fill();
+	return new THREE.CanvasTexture(c);
 }
-interface ScaleBar { km: number; len: number; x: number; y: number; box: Box }

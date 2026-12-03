@@ -82,11 +82,19 @@ where the method comes from.
 ## Figures
 
 ### Scale bar
-- Code: `#drawScaleBar()` in `src/lib/scene/ReplayScene.ts`. It is only drawn when the camera looks straight
+- Code: `layoutScaleBar()` and `drawScaleBar()` in `src/lib/scene/figure.ts`. It is only drawn when the camera looks straight
   down (view direction within ~1.8° of vertical).
 - Ground km per image pixel = 2 · h_camera · tan(fov/2) / image height (pinhole camera over a flat plane). The
   plane is the azimuthal equidistant map, so the bar is exact along lines through the projection centre.
   Elsewhere the projection's scale error (< 1 % within 500 km, see above) applies.
+
+### PNG resolution
+- `setPngDpi()` in `src/lib/scene/png.ts` writes the `pHYs` chunk (pixels per metre) and its CRC-32 as defined in
+  the PNG specification, https://www.w3.org/TR/png/
+
+### Data colours in paper-style exports
+- Samples of the viridis (RSSI/SNR) and plasma (spreading factor) colour maps (S. van der Walt and N. Smith,
+  matplotlib, released under CC0), which are perceptually uniform and readable with colour-vision deficiency. https://bids.github.io/colormap/
 
 ### Colours in the Paper theme
 - Ascent `#0072B2` and descent `#D55E00` come from the Okabe–Ito palette, which colour-blind readers can tell apart.

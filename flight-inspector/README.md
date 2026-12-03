@@ -103,19 +103,21 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
 - **Flight line** (the path at altitude, solid) and **ground track** (its shadow on the map, dashed in ascent and
   descent colours) can each be shown or hidden and have their own width (Settings → Flight line and ground
   track, or the toggles under the legend). Seen straight down they overlap, so hide one to show the other.
-  Exports scale the widths with the dpi.
+  Exports scale the widths with the resolution. The SF-coloured uplink dots belong to the flight line: they go
+  when it is hidden, and can be switched off on their own.
 - **Fit all gateways** (Settings → Figure export) looks straight down and frames every gateway currently shown
   (solo and the gateway filter apply) plus the track with 4 % padding. With aspect "Fit gateways (tight)" the
   image height follows their spread (capped at 9 in, the IEEE text block), so the crop is tight on all sides.
-- **Export applies** (Settings → Figure export) sets figure-friendly options for the PNG only, so the screen
-  stays as it is: Paper colours, no horizon fill, no lat/lon grid, a legend of what is drawn, larger text,
-  smaller markers. The default aspect "As on screen" exports exactly the view you see; other aspects contain
-  the screen's view (a narrower image widens the field of view instead of cropping), except a view framed by
-  "Fit all gateways", which is kept as fitted. The legend lists only layers that appear in the image. Looking
-  straight down (2D, top-down), gateways are drawn as dots and only the ground track is drawn, since the flight
-  line would lie on it.
-  In exports, map labels that would overlap each other, an annotation, the legend or the scale bar are left
-  out, and the legend goes where it hides the least (gateways and a highlighted link count most).
+- **Export** (Settings → Figure export): "Screenshot" is the view as on screen at three times the resolution.
+  "Single column" (3.5 in) and "Double column" (7.16 in) make print figures at 300 or 600 dpi in one fixed
+  style: white page, no horizon fill or lat/lon grid, and by default only the story: the ground track (solid), which
+  gateways were reached, their links, and the horizon and range circles. Opt in to signal colours (RSSI, SNR
+  or SF in colour-blind-safe scales), the flight line at altitude, SF uplink dots on it and gateway names (a soloed gateway is always named). The legend (below the map, on it, or none)
+  lists only what appears in the image, and tilted views state the height exaggeration. Top-down views are
+  exported as flat maps with a scale bar and north arrow. The aspect "As on screen" keeps the view's framing;
+  "Fit all gateways" frames them tightly.
+- With signal colours, a gateway shows the best value it has received so far and a link that of its own
+  reception. Say so in the figure caption.
 - **Show farthest reception** (Settings → Figure export) jumps to the reception with the greatest ground
   distance in the flight, solos its gateway with only that link drawn, and frames it. A soloed gateway's link is
   drawn thick ("Solo link width") and labelled with its ground distance at its midpoint.
@@ -130,12 +132,10 @@ Re-running it is safe. `--overwrite` also replaces locations the file already ha
 - **Solo** next to a gateway in the list shows only that gateway and its links ("Show all" undoes it).
 - **Circle labels** name the radio horizon, the widest horizon and the furthest-gateway ring. Drag a label
   to slide it along its circle; a label whose spot is off screen waits at the screen edge so you can drag it
-  in. Exports leave out labels that are not on their circle in the image.
-- **Figures for papers**: choose the Paper theme, optionally "Top-down view", then "Export PNG" at IEEE column
-  width (3.5 in single, 7.16 in double) and 300 or 600 dpi. Labels are drawn as real text at full resolution,
-  13 px on screen comes out as ≈ 10 pt in print, and pulses are left out. In top-down view the export adds a
-  scale bar and north arrow (the only view with one ground scale across the image). Map lines (coast,
-  borders, links) stay 1 device pixel wide, so they are hairlines at print resolution; the flight line is not.
+  in.
+- **Figures for papers**: pick the moment and view (for maps: "Top-down view" or "Fit all gateways"), choose a
+  column width, then "Export PNG". Insert the file without rescaling to keep the text sizes. The output is a
+  raster image, not vector graphics.
 - Space plays or pauses, ← and → step between uplinks.
 
 Formulas and data sources are referenced in [code_sources.md](code_sources.md).

@@ -14,30 +14,43 @@ export const RAMP = ['#E5484D', '#F2A93B', '#4CC38A', '#36B5E8'];
 export const RANGE = { rssi: [-135, -70], snr: [-20, 10] } as const;
 const GREY: Rgb = [0.6, 0.6, 0.6];
 
+/** Colours of the value ramp (weak to strong) and of the spreading factors. */
+export interface Palette { ramp: string[]; sf: Record<number, string> }
+export const SCREEN_PALETTE: Palette = { ramp: RAMP, sf: SF_COL };
+/**
+ * For printed figures: samples of viridis, whose lightness changes steadily, so values stay ordered for
+ * colour-blind readers and in greyscale. The palest yellows are left out; they vanish on white.
+ */
+export const PRINT_PALETTE: Palette = {
+	ramp: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#bddf26'],
+	// plasma, so that spreading factor never looks like a value on the RSSI/SNR ramp
+	sf: { 7: '#fdae32', 8: '#ed7953', 9: '#cc4778', 10: '#9c179e', 11: '#5c01a6', 12: '#0d0887' }
+};
+
 export function hexToRgb(h: string): Rgb {
 	h = h.replace('#', '');
 	return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
 }
-export const sfRgb = (sf: number | null | undefined): Rgb => hexToRgb((sf != null && SF_COL[sf]) || '#999999');
+export const sfRgb = (sf: number | null | undefined, pal = SCREEN_PALETTE): Rgb => hexToRgb((sf != null && pal.sf[sf]) || '#999999');
 export const rgbCss = (c: Rgb) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
 
-export function rampColor(f: number): Rgb {
-	f = Math.min(1, Math.max(0, f)) * (RAMP.length - 1);
-	const i = Math.min(Math.floor(f), RAMP.length - 2), k = f - i;
-	const a = hexToRgb(RAMP[i]), b = hexToRgb(RAMP[i + 1]);
+export function rampColor(f: number, ramp = RAMP): Rgb {
+	f = Math.min(1, Math.max(0, f)) * (ramp.length - 1);
+	const i = Math.min(Math.floor(f), ramp.length - 2), k = f - i;
+	const a = hexToRgb(ramp[i]), b = hexToRgb(ramp[i + 1]);
 	return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
 /** Colour of a value on the RSSI or SNR ramp. */
-export function valueRgb(by: 'rssi' | 'snr', v: number | null | undefined): Rgb {
+export function valueRgb(by: 'rssi' | 'snr', v: number | null | undefined, pal = SCREEN_PALETTE): Rgb {
 	if (v == null || isNaN(v)) return GREY;
 	const [lo, hi] = RANGE[by];
-	return rampColor((v - lo) / (hi - lo));
+	return rampColor((v - lo) / (hi - lo), pal.ramp);
 }
 
 /** Colour of one reception under the current colour mode. */
-export function metricRgb(by: ColorBy, rx: Pick<Reception, 'rssi' | 'snr'>, sf: number | null): Rgb {
-	return by === 'sf' ? sfRgb(sf) : valueRgb(by, by === 'rssi' ? rx.rssi : rx.snr);
+export function metricRgb(by: ColorBy, rx: Pick<Reception, 'rssi' | 'snr'>, sf: number | null, pal = SCREEN_PALETTE): Rgb {
+	return by === 'sf' ? sfRgb(sf, pal) : valueRgb(by, by === 'rssi' ? rx.rssi : rx.snr, pal);
 }
 
 export const minus = (v: number) => (v < 0 ? '−' : '') + Math.abs(v);

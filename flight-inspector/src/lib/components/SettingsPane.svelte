@@ -7,8 +7,8 @@
 		onTopDown: () => void;
 		/** Frames all gateways; without an aspect it uses theirs and returns it (width / height). */
 		onFitGateways: (aspect?: number) => number;
-		/** heightIn null: as on screen (the view's own aspect). */
-		onExport: (widthIn: number, heightIn: number | null, dpi: number) => void;
+		/** heightPerWidth null: as on screen (the view's own aspect). Rejects if the image can't be made. */
+		onExport: (heightPerWidth: number | null, dpi: number) => Promise<void>;
 		/** Jump to the farthest reception of the flight and show only it; returns a description. */
 		onFarthest: () => string;
 	} = $props();
@@ -21,22 +21,38 @@
 	$effect(() => { s.cityMinPop = POPS[popIdx]; });
 
 	// IEEE column widths: 3.5 in (single), 7.16 in (double). Height follows the chosen aspect.
-	let width = $state(3.5);
-	/** Height / width of the image; -1 = as on screen; 0 = from the gateways' spread (set by "Fit all gateways"). */
-	let aspect = $state(-1);
+	const width = $derived(s.exportSize === 'single' ? 3.5 : 7.16);
+	const print = $derived(s.exportSize !== 'screen');
 	let fitAspect = $state(0.75);
-	let dpi = $state(300);
+	const aspect = $derived(s.exportAspect);
+	const dpi = $derived(s.exportDpi);
 	const hw = $derived(aspect || fitAspect);
 	const px = $derived(aspect === -1 ? `${Math.round(width * dpi)} px wide, height as on screen` : `${Math.round(width * dpi)} × ${Math.round(width * hw * dpi)} px`);
 	/** Tallest figure that fits an IEEE page's text block. */
 	const MAX_HEIGHT_IN = 9;
 	function fit() {
-		if (aspect === -1) return onFitGateways(-1);
+		if (!print || aspect === -1) return onFitGateways(-1);
 		if (aspect) return onFitGateways(1 / aspect);
 		fitAspect = 1 / onFitGateways();
 		if (width * fitAspect > MAX_HEIGHT_IN) {
 			fitAspect = MAX_HEIGHT_IN / width; // too tall for the page: cap the height and fit to that
 			onFitGateways(1 / fitAspect);
+		}
+	}
+
+	let busy = $state(false);
+	let error = $state('');
+	async function exportPng() {
+		busy = true;
+		error = '';
+		try {
+			if (print && !aspect) fit();
+			await onExport(!print || aspect === -1 ? null : hw, dpi);
+		} catch (err) {
+			console.error(err);
+			error = `Export failed: ${(err as Error).message}`;
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -67,43 +83,53 @@
 				<button type="button" aria-pressed={s.theme === v} onclick={() => (s.theme = v as typeof s.theme)}>{l}</button>
 			{/each}
 		</div>
-		<p class="note">Paper: white background, black ink, serif labels and colour-blind-safe colours for print.</p>
+		<p class="note">Paper: white page, pale map, black ink and serif labels.</p>
 	</section>
 
 	<section>
 		<h3>Figure export</h3>
-		<label class="row">Width
-			<select class="mini" bind:value={width}>
-				<option value={3.5}>Single column, 3.5 in</option>
-				<option value={7.16}>Double column, 7.16 in</option>
+		<label class="row">Size
+			<select class="mini" bind:value={s.exportSize}>
+				<option value="screen">Screenshot, as on screen (3×)</option>
+				<option value="single">Single column, 3.5 in</option>
+				<option value="double">Double column, 7.16 in</option>
 			</select>
 		</label>
-		<label class="row">Aspect
-			<select class="mini" bind:value={aspect}>
-				<option value={-1}>As on screen</option>
-				<option value={0.75}>4 : 3</option><option value={0.5625}>16 : 9</option>
-				<option value={1}>1 : 1</option><option value={0.5}>2 : 1</option>
-				<option value={0}>Fit gateways (tight)</option>
+		{#if print}
+			<label class="row">Aspect
+				<select class="mini" bind:value={s.exportAspect}>
+					<option value={-1}>As on screen</option>
+					<option value={0.75}>4 : 3</option><option value={0.5625}>16 : 9</option>
+					<option value={1}>1 : 1</option><option value={0.5}>2 : 1</option>
+					<option value={0}>Fit gateways (tight)</option>
+				</select>
+			</label>
+			<label class="row">Resolution
+				<select class="mini" bind:value={s.exportDpi}><option value={300}>300 dpi</option><option value={600}>600 dpi</option></select>
+			</label>
+		{/if}
+		<label class="row">Legend
+			<select class="mini" bind:value={s.exportLegendPos}>
+				<option value="below">Below the map</option><option value="map">On the map</option><option value="none">None</option>
 			</select>
-		</label>
-		<label class="row">Resolution
-			<select class="mini" bind:value={dpi}><option value={300}>300 dpi</option><option value={600}>600 dpi</option></select>
 		</label>
 		<div class="row btns">
 			<button class="btn" type="button" onclick={onTopDown}>Top-down view</button>
 			<button class="btn" type="button" onclick={fit} title="Frame every gateway shown, for this export size">Fit all gateways</button>
 			<button class="btn" type="button" onclick={showFarthest} title="Jump to the farthest reception of the flight and show only that link">Show farthest reception</button>
-			<button class="btn primary" type="button" onclick={() => { if (!aspect) fit(); onExport(width, aspect === -1 ? null : width * hw, dpi); }}>Export PNG</button>
+			<button class="btn primary" type="button" disabled={busy} onclick={exportPng}>{busy ? 'Exporting…' : 'Export PNG'}</button>
 		</div>
-		<p class="sub">Export applies (the screen stays as it is):</p>
-		<label class="row"><input type="checkbox" bind:checked={s.exportPaper} /> Paper colours (white, serif, print-safe)</label>
-		<label class="row"><input type="checkbox" bind:checked={s.exportNoFill} /> No horizon fill (rings stay)</label>
-		<label class="row"><input type="checkbox" bind:checked={s.exportNoGrid} /> No latitude/longitude grid</label>
-		<label class="row"><input type="checkbox" bind:checked={s.exportLegend} /> Legend of what is drawn</label>
-		<label class="row"><input type="checkbox" bind:checked={s.exportLargeText} /> Larger text (×1.25)</label>
-		<label class="row"><input type="checkbox" bind:checked={s.exportSmallMarkers} /> Smaller markers in print (×0.6)</label>
+		{#if error}<p class="note" role="alert"><b>{error}</b></p>{/if}
 		{#if farthest}<p class="note"><b>{farthest}</b></p>{/if}
-		<p class="note">{px}. “Fit all gateways” frames every gateway currently shown (with solo or the gateway filter applied) and the track, straight down, with 4 % padding. With aspect “Fit gateways” the image height follows their spread, so the crop is tight on all sides (height capped at 9 in, the IEEE text block). Labels and icons keep their screen size in print (13 px ≈ 10 pt). A scale bar and north arrow are added in top-down view, the only view where one scale holds across the image.</p>
+		{#if print}
+			<label class="row"><input type="checkbox" bind:checked={s.exportStrength} /> Signal colours (RSSI, SNR or SF)</label>
+			<label class="row"><input type="checkbox" bind:checked={s.exportFlightLine} /> Flight line at altitude</label>
+			<label class="row"><input type="checkbox" bind:checked={s.exportUplinks} disabled={!s.exportFlightLine} /> Uplink dots on the flight line (SF)</label>
+			<label class="row"><input type="checkbox" bind:checked={s.exportNames} /> Gateway names</label>
+			<p class="note">{px}, white print style. Insert it in the report without rescaling.</p>
+		{:else}
+			<p class="note">The view exactly as on screen, at three times the resolution.</p>
+		{/if}
 	</section>
 
 	<section>
@@ -126,6 +152,7 @@
 	<section>
 		<h3>Flight line and ground track</h3>
 		<label class="row"><input type="checkbox" bind:checked={s.showFlightLine} /> Flight line (at altitude, solid)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.showUplinks} disabled={!s.showFlightLine} /> Uplink dots on it, coloured by SF</label>
 		<label class="row">Width <b>{s.pathWidth} px</b>
 			<input type="range" min="1" max="10" step="0.5" bind:value={s.pathWidth} /></label>
 		<label class="row"><input type="checkbox" bind:checked={s.showGroundTrack} /> Ground track (on the map, dashed)</label>
@@ -146,10 +173,12 @@
 				<option value={STANDARD_K}>4/3 (standard atmosphere)</option>
 			</select>
 		</label>
+		<label class="row"><input type="checkbox" bind:checked={s.horizonFill} /> Fill inside the horizon ring</label>
 		<label class="row">Fill opacity <b>{Math.round(s.horizonOpacity * 100)} %</b>
 			<input type="range" min="0" max="0.5" step="0.01" bind:value={s.horizonOpacity} /></label>
 		<label class="row"><input type="checkbox" bind:checked={s.horizonMax} /> Widest horizon so far (dashed)</label>
 		<label class="row"><input type="checkbox" bind:checked={s.annotate} /> Label the circles (drag a label to move it)</label>
+		<label class="row"><input type="checkbox" bind:checked={s.annoBoxes} disabled={!s.annotate} /> Boxes behind the labels</label>
 	</section>
 
 	<section>
@@ -191,5 +220,4 @@
 	.seg button { flex: 1; border: none; background: transparent; padding: 5px 0; cursor: pointer; font-size: 13px; }
 	.seg button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 	.note { font-size: 12px; }
-	.sub { margin: 8px 0 2px; font-size: 12.5px; color: var(--muted); }
 </style>

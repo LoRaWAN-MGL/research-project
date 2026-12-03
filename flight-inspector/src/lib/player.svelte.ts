@@ -34,6 +34,12 @@ export interface Settings {
 	/** Effective Earth radius factor: 1 geometric, 4/3 standard atmosphere. */
 	kFactor: number;
 	horizonOpacity: number;
+	/** Filled disc inside the radio horizon ring. */
+	horizonFill: boolean;
+	/** Background and border behind the circle labels. */
+	annoBoxes: boolean;
+	/** Dots on the flight line, one per uplink, coloured by SF. */
+	showUplinks: boolean;
 	/** Dashed ring at the widest horizon reached so far. */
 	horizonMax: boolean;
 	/** Which gateways to draw: every one in the file, those heard during the flight, or those reached by now. */
@@ -48,23 +54,30 @@ export interface Settings {
 	annotate: boolean;
 	/** Where each circle label sits, as a bearing from the circle's centre in degrees (dragged by the user). */
 	annoBearing: Record<AnnotationId, number>;
-	/** Applied to PNG exports only; the view on screen is left as it is. */
-	exportPaper: boolean;
-	exportNoFill: boolean;
-	exportNoGrid: boolean;
-	exportLegend: boolean;
-	exportLargeText: boolean;
-	exportSmallMarkers: boolean;
+	/** Figure size: the screen's own layout at higher resolution, or an IEEE column width in print. */
+	exportSize: 'screen' | 'single' | 'double';
+	exportLegendPos: 'below' | 'map' | 'none';
+	/** Height / width of a print figure; -1 as on screen, 0 from the gateways' spread. */
+	exportAspect: number;
+	exportDpi: number;
+	/** Print sizes: colour gateways, links and uplinks by RSSI, SNR or SF. Off shows only who was reached. */
+	exportStrength: boolean;
+	/** Print sizes: draw the flight line at altitude. Off leaves only the ground track. */
+	exportFlightLine: boolean;
+	/** Print sizes: uplink dots, coloured by SF, on that flight line. */
+	exportUplinks: boolean;
+	/** Gateway names in print figures; dense areas turn into a wall of identifiers. A soloed gateway is always named. */
+	exportNames: boolean;
 }
 
 export type AnnotationId = 'horizon' | 'max' | 'reach';
 
 export const DEFAULT_SETTINGS: Settings = {
 	theme: 'system', cityMinPop: 50_000, cityZoom: true, labelScale: 1, iconScale: 1, showFlightLine: true, pathWidth: 2, showGroundTrack: true, trackWidth: 2, linkWidth: 2.5,
-	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonMax: true, gateways: 'all', recentMin: 5,
+	rxHeightM: 0, kFactor: 4 / 3, horizonOpacity: 0.1, horizonFill: true, annoBoxes: true, showUplinks: true, horizonMax: true, gateways: 'all', recentMin: 5,
 	showCoast: true, showBorders: true, showLakes: true, showGrid: true,
 	annotate: true, annoBearing: { horizon: 45, max: 135, reach: 300 },
-	exportPaper: true, exportNoFill: true, exportNoGrid: true, exportLegend: true, exportLargeText: false, exportSmallMarkers: true
+	exportSize: 'double', exportLegendPos: 'below', exportAspect: -1, exportDpi: 300, exportStrength: false, exportFlightLine: false, exportUplinks: false, exportNames: false
 };
 const SETTINGS_KEY = 'flight-inspector:settings';
 

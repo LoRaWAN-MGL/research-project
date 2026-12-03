@@ -1,0 +1,24 @@
+% Caption key for map-all-gateways-area-circle-single-column.png (the image has no legend).
+% --- Preamble -----------------------------------------------------------------
+\usepackage{graphicx}
+\usepackage{tikz}
+\definecolor{fiReached}{HTML}{009E73}
+\definecolor{fiIdle}{HTML}{A6A6A6}
+\definecolor{fiTrack}{HTML}{0072B2}
+\definecolor{fiArea}{HTML}{D55E00}
+% Symbols matching the map; robust, so they can be used inside \caption.
+\DeclareRobustCommand{\symReached}{\tikz[baseline=-0.6ex]\fill[fiReached] (0,0) circle (0.55ex);}
+\DeclareRobustCommand{\symIdle}{\tikz[baseline=-0.6ex]\fill[fiIdle] (0,0) circle (0.55ex);}
+\DeclareRobustCommand{\symBalloon}{\tikz[baseline=-0.6ex]{\draw[line width=0.25ex] (0,0) circle (0.7ex); \fill (0,0) circle (0.25ex);}}
+\DeclareRobustCommand{\symTrack}{\tikz[baseline=-0.6ex]\draw[fiTrack, line width=0.4ex] (0,0) -- (2.4ex,0);}
+\DeclareRobustCommand{\symArea}{\tikz[baseline=-0.6ex]\draw[fiArea, line width=0.2ex] (0,0) circle (0.7ex);}
+
+% --- Figure (in the document body) --------------------------------------------
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{map-all-gateways-area-circle-single-column.png}
+  \caption{Gateways with known location for the 28~October 2026 Odense balloon flight.
+  \symReached~reached by T+86\,min; \symIdle~not yet reached; \symBalloon~balloon;
+  \symTrack~ground track (ascent); \symArea~circle enclosing all gateways shown.}
+  \label{fig:gateways}
+\end{figure}

@@ -1,7 +1,7 @@
 WITH params AS (
   SELECT 6371000.0::float8 AS earth_radius_m,
-         4.0 / 3           AS refraction_k,
-         15.0::float8      AS default_gw_alt_m
+         1           AS refraction_k,
+         1::float8      AS default_gw_alt_m
 ),
 all_gw AS (
   SELECT ST_SetSRID(ST_MakePoint(

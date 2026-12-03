@@ -2,12 +2,17 @@
 	import { onMount } from 'svelte';
 	import { getPlayer } from '#lib/player.svelte.ts';
 	import type { Basemap } from '#lib/scene/basemap.ts';
+	import { setPngDpi } from '#lib/scene/png.ts';
 	import { ReplayScene, screenPos, type Annotation } from '#lib/scene/ReplayScene.ts';
 	import Hud from './Hud.svelte';
 	import SettingsPane from './SettingsPane.svelte';
 
 	let { basemap, note }: { basemap: Basemap; note?: string } = $props();
 	const player = getPlayer();
+	/** Resolution of a screenshot export relative to the CSS pixels on screen. */
+	const SCREEN_SCALE = 3;
+	/** Print figures: text and icons relative to their screen size (town names come out at about 7 pt). */
+	const PRINT_TEXT = 0.85, PRINT_ICONS = 0.6;
 
 	let canvas: HTMLCanvasElement;
 	let stage: HTMLElement;
@@ -47,41 +52,64 @@
 		return `Farthest reception: ${f.gw}, ${f.km.toFixed(1)} km (ground), SF${f.sf ?? '?'}, ${new Date(f.t).toISOString().slice(11, 19)} UTC`;
 	}
 
-	/** Save the current view as a print-ready PNG (IEEE column width at the given dpi). */
-	function exportFigure(widthIn: number, heightIn: number | null, dpi: number) {
+	/**
+	 * Save the current view as a PNG. "screen" keeps the on-screen layout and settings at three times the
+	 * resolution; the column widths lay the view out for print at that physical size.
+	 */
+	async function exportFigure(heightPerWidth: number | null, dpi: number): Promise<void> {
 		const r = player.replay;
 		if (!scene || !r) return;
-		// "as on screen": the view's own aspect, capped at a 9 in tall figure
-		heightIn ??= Math.min(9, (widthIn * stage.clientHeight) / stage.clientWidth);
 		const S = player.settings;
-		// Figure-friendly overrides for this one image; the screen keeps its own settings and theme.
-		const ov = { ...S };
-		if (S.exportNoFill) ov.horizonOpacity = 0;
-		if (S.exportNoGrid) ov.showGrid = false;
-		if (S.exportLargeText) ov.labelScale = S.labelScale * 1.25;
-		if (S.exportSmallMarkers) ov.iconScale = S.iconScale * 0.6;
+		const print = S.exportSize !== 'screen';
+		const widthIn = S.exportSize === 'single' ? 3.5 : 7.16;
+		let w: number, h: number, scale: number;
+		if (print) {
+			// "as on screen": the view's own aspect, capped at a 9 in tall figure
+			const heightIn = Math.min(9, widthIn * (heightPerWidth ?? stage.clientHeight / stage.clientWidth));
+			[w, h, scale] = [Math.round(widthIn * dpi), Math.round(heightIn * dpi), dpi / 96];
+		} else [w, h, scale] = [stage.clientWidth * SCREEN_SCALE, stage.clientHeight * SCREEN_SCALE, SCREEN_SCALE];
+		// Print figures start from the bare story (ground track, who was reached) in one fixed style; signal
+		// colours and the flight line are opt-in. The screen keeps its own settings and theme.
+		const ov = print ? {
+			...S, horizonFill: false, showGrid: false, horizonMax: false,
+			labelScale: S.labelScale * PRINT_TEXT, iconScale: S.iconScale * PRINT_ICONS,
+			showGroundTrack: true, trackWidth: Math.max(S.trackWidth, 3), showFlightLine: S.exportFlightLine,
+			showUplinks: S.exportUplinks
+		} : { ...S };
 		const exportStep = () => scene!.update(player.t, {
-			colorBy: player.colorBy, trail: player.trail, labels: player.labels, follow: false,
+			colorBy: player.colorBy, trail: player.trail, follow: false,
+			labels: player.labels && (!print || S.exportNames || !!player.solo),
 			cities: player.cities, horizon: player.horizon,
-			playing: false, speed: player.speed, reduceMotion: true, s: ov, solo: player.solo
+			playing: false, speed: player.speed, reduceMotion: true, s: ov, solo: player.solo, figure: print, plain: print && !S.exportStrength
 		});
 		const root = document.documentElement, theme = root.dataset.theme, exag = player.flat ? 0.001 : player.exag;
-		const paper = S.exportPaper && theme !== 'paper';
-		let url: string;
+		const paper = print && theme !== 'paper';
+		// A top-down figure carries a scale bar, so it must be a true map: lay the altitudes flat, or
+		// perspective would draw the balloon and its links beside the places they are above.
+		const flatten = scene.isTopDown && !player.flat;
+		let figure: HTMLCanvasElement;
+		const rebuild = print || flatten;
 		try {
-			if (paper) { root.dataset.theme = 'paper'; scene.build(r, exag, true); }
-			url = scene.exportPng(Math.round(widthIn * dpi), Math.round(heightIn * dpi), dpi / 96, exportStep, { legend: S.exportLegend });
+			if (paper) root.dataset.theme = 'paper';
+			scene.printPalette = print;
+			if (rebuild) scene.build(r, flatten ? 0.001 : exag, true);
+			figure = scene.exportFigure(w, h, scale, exportStep, { legend: S.exportLegendPos });
 		} finally {
 			if (paper) {
 				if (theme) root.dataset.theme = theme; else delete root.dataset.theme;
-				scene.build(r, exag, true);
 			}
+			scene.printPalette = false;
+			if (rebuild) scene.build(r, exag, true);
 		}
+		const blob = await new Promise<Blob | null>((done) => figure.toBlob(done, 'image/png'));
+		if (!blob) throw new Error('The browser could not encode an image this large. Choose a lower resolution.');
+		const pngDpi = print ? dpi : 96 * SCREEN_SCALE;
 		const a = document.createElement('a');
 		const tt = Math.round((player.t - r.t0) / 60_000);
-		a.href = url;
-		a.download = `flight-T+${tt}min-${widthIn}in-${dpi}dpi.png`;
+		a.href = URL.createObjectURL(new Blob([setPngDpi(new Uint8Array(await blob.arrayBuffer()), pngDpi)], { type: 'image/png' }));
+		a.download = `flight-T+${tt}min-${print ? `${widthIn}in-${dpi}dpi` : `screen-${w}x${h}`}.png`;
 		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 	}
 
 	export function focusGateway(id: string) {
@@ -166,7 +194,7 @@
 	<canvas bind:this={canvas}></canvas>
 	{#if player.settings.annotate}
 		{#each placed as p (p.a.id)}
-			<button type="button" class="anno" class:clamped={p.clamped} class:fixed={p.a.id === 'link'} style:left="{p.x}px" style:top="{p.y}px"
+			<button type="button" class="anno" class:clamped={p.clamped} class:fixed={p.a.id === 'link'} class:plain={!player.settings.annoBoxes} style:left="{p.x}px" style:top="{p.y}px"
 				title={p.a.id === 'link' ? 'Ground distance of this reception' : 'Drag along the circle to move this label'}
 				onpointerdown={(e) => { dragging = p.a.id; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
 				onpointermove={(e) => dragMove(e, p.a)}
@@ -202,7 +230,8 @@
 		<div class="row"><label><input type="checkbox" bind:checked={player.follow} /> Follow balloon</label></div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.labels} /> Gateway names</label></div>
 		<div class="row"><label><input type="checkbox" bind:checked={player.cities} /> City names</label></div>
-		<div class="row"><label><input type="checkbox" bind:checked={player.horizon} /> Radio horizon</label></div>
+		<div class="row"><label><input type="checkbox" bind:checked={player.horizon} /> Radio horizon</label>
+			{#if player.horizon}<label><input type="checkbox" bind:checked={player.settings.horizonFill} /> Fill</label>{/if}</div>
 		<div class="row legend" aria-label="Line styles">
 			<span><i style="background: var(--scene-path)"></i>Flight line</span>
 			<span>Ground track <i class="dash" style="--c: var(--scene-ascent)"></i>ascent <i class="dash" style="--c: var(--scene-descent)"></i>descent</span>
@@ -232,6 +261,7 @@
 		background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px;
 		cursor: grab; touch-action: none; white-space: nowrap; }
 	.anno:active { cursor: grabbing; }
+	.anno.plain { background: none; border-color: transparent; text-shadow: 0 0 3px var(--scene-bg), 0 0 3px var(--scene-bg); }
 	.anno.fixed { cursor: default; }
 	.anno.clamped { border-style: dashed; opacity: 0.85; }
 	.btns { padding: 3px; gap: 4px; background: none; border: none; }
