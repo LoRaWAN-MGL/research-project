@@ -10,7 +10,7 @@ WITH pairs AS (
     SELECT ST_SetSRID(ST_MakePoint(l.longtitude, l.lattitude), 4326)::geography AS geog
   ) b
   JOIN ttn.api_gateways ga
-    ON ST_DWithin(b.geog, ST_SetSRID(ST_MakePoint(ga.longitude, ga.latitude), 4326)::geography, 700000)
+    ON ST_DWithin(b.geog, ST_SetSRID(ST_MakePoint(ga.longitude, ga.latitude), 4326)::geography, 725000)
   CROSS JOIN LATERAL (
     SELECT ST_SetSRID(ST_MakePoint(ga.longitude, ga.latitude), 4326)::geography AS geog
   ) g

@@ -1,0 +1,11 @@
+{
+  "model": "RSSI(d) = A - 10*n*log10(d_km)",
+  "A_dbm_at_1km": -84.72,
+  "n": 1.545,
+  "n_fixed": false,
+  "r_squared": 0.519,
+  "rmse_db": 4.71,
+  "receptions": 2605,
+  "sensitivity_dbm": null,
+  "distance_at_sensitivity_km": null
+}

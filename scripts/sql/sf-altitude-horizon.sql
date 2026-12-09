@@ -1,6 +1,6 @@
 WITH params AS (
   SELECT 6371000.0::float8 AS earth_radius_m,
-         1           AS refraction_k,
+         4/3::float8           AS refraction_k,
          1::float8      AS default_gw_alt_m
 ),
 all_gw AS (

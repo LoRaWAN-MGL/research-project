@@ -40,8 +40,8 @@ rx AS (
   LEFT JOIN ttn.locations l          ON l.id = lu.location_id
   LEFT JOIN gw_pos gp                ON gp.gw_key = LOWER(TRIM(r.gateway_id))
   WHERE u.dev_eui = '70B3D57ED0079575'
-    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:00:00+00'
-    AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:00:00+00'
+    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:10:00+00'
+    AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:12:00+00'
 )
 SELECT rx.spreading_factor,
        COUNT(DISTINCT rx.gw_key)                                  AS unique_gateways,
