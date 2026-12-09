@@ -18,7 +18,7 @@ WITH pairs AS (
     ON r.uplink_id = u.id AND r.gateway_id = ga.gateway_id
   WHERE u.dev_eui = '70B3D57ED0079575'
     AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:00:00+00'
-    AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:00:00+00'
+    AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 00:00:00+00'
 )
 SELECT spreading_factor,
        band_km::int || '–' || (band_km + 100)::int || ' km'           AS distance_band,

@@ -15,7 +15,7 @@ JOIN ttn.locations_uplinks lu ON lu.uplink_id = u.id
 JOIN ttn.locations l          ON l.id = lu.location_id
 LEFT JOIN ttn.api_gateways ga ON ga.gateway_id = r.gateway_id
 WHERE u.dev_eui = '70B3D57ED0079575'
-  AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:00:00+00'
-  AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:00:00+00'
+  AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 10:00:00+00'
+  AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 12:00:00+00'
 GROUP BY u.spreading_factor, FLOOR(l.altitude_m / p.band_m), p.band_m, p.m_per_km
 ORDER BY u.spreading_factor, altitude_band_start_m;

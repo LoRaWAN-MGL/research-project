@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""RSSI of each reception against slant distance to the gateway, coloured by balloon altitude,
-with a fitted free-space path-loss line (n = 2, ITU-R P.525): RSSI(d) = A - 20 * log10(d / 1 km),
-and the theoretical free-space level for 14 dBm ERP and 0 dBi antennas as a dashed reference.
+"""Expected signal power (ESP) of each reception against slant distance to the gateway, coloured by
+balloon altitude, with a fitted free-space line (n = 2, ITU-R P.525): P(d) = A - 20 * log10(d / 1 km),
+the ideal free-space level for 14 dBm ERP and 0 dBi antennas as a dashed reference, and the
+SX1302/SX1303 gateway sensitivity at SF12 (-141 dBm) as a dotted line.
 Receptions with the balloon below 1000 m (launch phase) are left out.
 
 Usage:
@@ -11,7 +12,7 @@ Defaults, relative to this script's folder:
     input:  ../../refined-data/rssi-vs-distance.csv
     output: ../../figures/rssi-vs-distance.pdf
 
-The input CSV needs the columns altitude_m, distance_km, rssi_dbm.
+The input CSV needs the columns altitude_m, distance_km, rssi_dbm (holding the ESP from the SQL query).
 """
 
 import argparse
@@ -37,6 +38,7 @@ DEFAULT_OUTPUT = (SCRIPT_DIR / ".." / ".." / "figures" /
 ALTITUDE_RAMP = ["#B5D4F4", "#378ADD", "#0C447C"]
 FIT_COLOR = "#0C447C"
 THEORY_COLOR = "#898781"
+SENSITIVITY_COLOR = "#52514e"
 GRID_COLOR = "#ecebe5"
 AXIS_COLOR = "#c3c2b7"
 TEXT_COLOR = "#52514e"
@@ -47,6 +49,7 @@ MIN_ALTITUDE_M = 1000.0
 PATH_LOSS_EXPONENT = 2.0
 FREQUENCY_MHZ = 868.0
 EIRP_DBM = 16.15  # 14 dBm ERP (EU868 limit) + 2.15 dB
+SENSITIVITY_DBM = -140.0  # SX1302/SX1303, SF12, 125 kHz (datasheet, typical)
 DISTANCE_TICK_KM = 100
 X_MAX_KM = 750
 RSSI_TICK_DB = 10
@@ -58,7 +61,7 @@ REQUIRED_COLUMNS = ("altitude_m", "distance_km", "rssi_dbm")
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Chart RSSI against slant distance with a fitted free-space path-loss line."
+        description="Chart expected signal power against slant distance with a fitted free-space line."
     )
     parser.add_argument("-i", "--input", type=Path, default=DEFAULT_INPUT,
                         help=f"CSV to read (default: {DEFAULT_INPUT})")
@@ -97,7 +100,7 @@ def main():
     args = parse_args()
     points = load_points(args.input)
 
-    # With n fixed, the least-squares fit of A is the mean of RSSI + 10·n·log10(d).
+    # With n fixed, the least-squares fit of A is the mean of ESP + 10·n·log10(d).
     a = sum(p[1] + 10 * PATH_LOSS_EXPONENT * math.log10(p[0])
             for p in points) / len(points)
 
@@ -126,21 +129,27 @@ def main():
              for i in range(FIT_SAMPLES)]
     ax.plot(fit_d, [a - 10 * PATH_LOSS_EXPONENT * math.log10(d) for d in fit_d],
             color=FIT_COLOR, linewidth=1.0,
-            label=f"Fitted free-space loss ($A$ = {a:.1f} dBm)".replace(" -", " −"))
+            label=f"Free-space fit ($A$ = {a:.1f} dBm)".replace(" -", " −"))
 
     # Free-space reference, ITU-R P.525 eq. (4): Lbf = 32.4 + 20·log10(f MHz) + 20·log10(d km)
     p0 = EIRP_DBM - 32.4 - 20 * math.log10(FREQUENCY_MHZ)
     ax.plot(fit_d, [p0 - 20 * math.log10(d) for d in fit_d],
             color=THEORY_COLOR, linestyle="--", linewidth=0.8,
-            label=f"Theoretical free-space loss ($P_0$ = {p0:.1f} dBm)".replace(" -", " −"))
+            label=f"Ideal free space ($P_0$ = {p0:.1f} dBm)".replace(" -", " −"))
 
-    rssi = [p[1] for p in points] + [a - 20 * math.log10(X_MAX_KM)]
+    # Gateway sensitivity, and where the fitted line reaches it: d_max = 10^((A - S) / 20)
+    d_max = 10 ** ((a - SENSITIVITY_DBM) / 20)
+    ax.axhline(SENSITIVITY_DBM, color=SENSITIVITY_COLOR, linestyle=":", linewidth=0.8,
+               label=f"Sensitivity SX1302/SX1303, SF12 ({SENSITIVITY_DBM:.0f} dBm)".replace("(-", "(−"))
+
+    esp = [p[1] for p in points] + [a - 20 *
+                                    math.log10(X_MAX_KM), SENSITIVITY_DBM]
     ax.xaxis.set_major_locator(MultipleLocator(DISTANCE_TICK_KM))
     ax.yaxis.set_major_locator(MultipleLocator(RSSI_TICK_DB))
     ax.set_xlim(0, X_MAX_KM)
-    ax.set_ylim(math.floor(min(rssi) / RSSI_TICK_DB) * RSSI_TICK_DB,
-                math.ceil(max(rssi) / RSSI_TICK_DB) * RSSI_TICK_DB)
-    ax.set_ylabel("Received signal power (dBm)", fontsize=8)
+    ax.set_ylim(math.floor(min(esp) / RSSI_TICK_DB) * RSSI_TICK_DB,
+                math.ceil(max(esp) / RSSI_TICK_DB) * RSSI_TICK_DB)
+    ax.set_ylabel("Expected signal power (dBm)", fontsize=8)
     ax.legend(frameon=False, fontsize=6,
               loc="upper right", labelcolor=TEXT_COLOR)
 
@@ -156,7 +165,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.output, bbox_inches="tight")
     print(f"Wrote {args.output} ({len(points)
-                                  } receptions, A = {a:.1f} dBm at 1 km)")
+                                  } receptions, A = {a:.1f} dBm at 1 km, d_max = {d_max:.0f} km)")
 
 
 if __name__ == "__main__":

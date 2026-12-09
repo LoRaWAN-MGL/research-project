@@ -22,8 +22,8 @@ WITH rx AS (
         ORDER BY LOWER(TRIM(gateway_id))) ga
     ON ga.gw_key = LOWER(TRIM(r.gateway_id))
   WHERE u.dev_eui = '70B3D57ED0079575'
-    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:00:00+00'
-    AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:00:00+00'
+    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 10:00:00+00'
+    AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 12:00:00+00'
     AND l.altitude_m > 1000
     AND r.rssi_dbm IS NOT NULL
     AND r.snr_db IS NOT NULL
