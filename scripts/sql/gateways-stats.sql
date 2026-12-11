@@ -8,4 +8,5 @@ FROM ttn.uplinks
 LEFT JOIN ttn.receptions ON receptions.uplink_id = uplinks.id
 INNER JOIN ttn.gateways ON receptions.gateway_id = gateways.gateway_id
 WHERE dev_eui = '70B3D57ED0079575'
-  AND network_received_at::date = date '2026-10-28'
+  AND network_received_at >= TIMESTAMPTZ '2026-10-28 10:01:41+00'
+  AND network_received_at <  TIMESTAMPTZ '2026-10-28 11:52:18+00'
