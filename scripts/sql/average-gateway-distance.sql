@@ -16,8 +16,8 @@ WITH per_gateway AS (
              ORDER BY LOWER(TRIM(gateway_id))) ga
          ON ga.gw_key = LOWER(TRIM(r.gateway_id))
   WHERE u.dev_eui = '70B3D57ED0079575'
-    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 10:00:00+00'
-    AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 12:00:00+00'
+    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 10:01:41+00'
+    AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 11:52:18+00'
     AND LOWER(TRIM(r.gateway_id)) <> 'packetbroker'
   GROUP BY LOWER(TRIM(r.gateway_id))
 )

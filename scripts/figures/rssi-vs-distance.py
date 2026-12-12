@@ -2,7 +2,7 @@
 """Expected signal power (ESP) of each reception against slant distance to the gateway, coloured by
 balloon altitude, with a fitted free-space line (n = 2, ITU-R P.525): P(d) = A - 20 * log10(d / 1 km),
 the ideal free-space level for 14 dBm ERP and 0 dBi antennas as a dashed reference, and the
-SX1302/SX1303 gateway sensitivity at SF12 (-141 dBm) as a dotted line.
+SX1302/SX1303 gateway sensitivity at SF12 (-140 dBm) as a dotted line.
 Receptions with the balloon below 1000 m (launch phase) are left out.
 
 Usage:

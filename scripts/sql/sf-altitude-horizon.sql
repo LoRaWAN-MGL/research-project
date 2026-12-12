@@ -30,8 +30,8 @@ pings AS (
   JOIN ttn.locations_uplinks lu ON lu.uplink_id = u.id
   JOIN ttn.locations l          ON l.id = lu.location_id
   WHERE u.dev_eui = '70B3D57ED0079575'
-    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 00:00:00+00'
-    AND u.network_received_at <  TIMESTAMPTZ '2026-10-29 00:00:00+00'
+    AND u.network_received_at >= TIMESTAMPTZ '2026-10-28 10:01:41+00'
+    AND u.network_received_at <  TIMESTAMPTZ '2026-10-28 11:52:18+00'
 )
 SELECT pg.spreading_factor,
        pg.altitude_m,
